@@ -29,7 +29,7 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[]},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},jr:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
 function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
@@ -160,7 +160,7 @@ function buy(id){
 
 /* ---------- UI helpers ---------- */
 function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
-const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Statistics','Settings'];
+const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Monster Journal','Statistics','Settings'];
 let page='Dashboard';
 function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
 const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
@@ -237,6 +237,7 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <button class="btn gold">Save settings</button></form></div>
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
  <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
+'Monster Journal'(){return journalView()},
 'Monster Hunts'(){const H=S.hunt;
  if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is locked</h2><p>Unlock the monster-hunting game permanently for ${r.cost} XP. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
  return`<h1>Monster hunts</h1><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas>
@@ -256,7 +257,7 @@ Equipment(){const eq=Object.values(S.equip);
  const row=(id,btns)=>{const it=ITEMS[id];return`<div class="row"><div class="g"><strong>${esc(it.name)}</strong> <span class="tag">${it.rarity}</span><small>${it.slot} · lvl ${it.lvl} · ${itemStats(it)}</small></div>${btns}</div>`};
  return`<h1>Equipment</h1><div class="panel"><h2>Inventory</h2>${S.inv.map(id=>row(id,eq.includes(id)?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:`<button class="btn sm" data-a="equip:${id}">Equip</button>`)).join('')||'<small>Nothing owned yet. Buy gear below.</small>'}</div>
  <div class="panel"><h2>Shop (spendable XP: ${spendable()})</h2>${Object.keys(ITEMS).filter(id=>!RECIPES[id]&&!S.inv.includes(id)).map(id=>row(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
- <div class="panel"><h2>Crafting</h2><div>Wyrm Scales: ${S.mats.wyrm_scale||0} <small>(dropped by the Forest Wyrm boss)</small></div>${Object.entries(RECIPES).map(([id,r])=>row(id,S.inv.includes(id)?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${(S.mats[r.mat]||0)<r.n?'disabled':''}>${r.n} Scales</button>`)).join('')}</div>`},
+ <div class="panel"><h2>Crafting</h2><div>Materials: ${Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>k.replace('_',' ')+' ×'+n).join(', ')||'none yet'} <small>(from bosses and hunts)</small></div>${Object.entries(RECIPES).map(([id,r])=>row(id,S.inv.includes(id)?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${(S.mats[r.mat]||0)<r.n?'disabled':''}>${r.n} ${r.mat.replace('_',' ')}</button>`)).join('')}</div>`},
 Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
@@ -268,7 +269,7 @@ const ACT={
  delq:id=>{if(confirm('Delete this quest? Earned XP is kept.')){S.quests=S.quests.filter(q=>q.id!==id);save();render()}},
  delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
  delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
- buy:id=>buy(id),dlg:i=>pickChoice(+i),act:()=>interact(),
+ buy:id=>buy(id),jsel:id=>{jsel=id;render()},jf:id=>{jf=id;render()},dlg:i=>pickChoice(+i),act:()=>interact(),
  equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
  unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
  buyitem:id=>{const it=ITEMS[id];if(S.inv.includes(id)||spendable()<it.cost){toast('Cannot buy','bad');return}S.player.xpSpent+=it.cost;S.inv.push(id);S.redemptions.unshift({t:Date.now(),name:it.name,cost:it.cost});toast('Bought '+it.name);save();render()},
@@ -288,7 +289,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
   S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();if(page==='Monster Hunts')startGame();else stopGame();
+function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -297,8 +298,10 @@ const ITEMS={
  chain_mail:{name:'Chain Mail',slot:'armour',rarity:'Rare',lvl:4,hp:30,xp:0,cost:300},
  lucky_charm:{name:'Lucky Charm',slot:'accessory',rarity:'Uncommon',lvl:2,hp:0,xp:5,cost:250},
  wyrm_blade:{name:'Wyrmfang Blade',slot:'weapon',rarity:'Epic',lvl:5,hp:10,xp:8,cost:0},
- wyrm_armour:{name:'Wyrmscale Armour',slot:'armour',rarity:'Epic',lvl:5,hp:50,xp:3,cost:0}};
-const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6}};
+ wyrm_armour:{name:'Wyrmscale Armour',slot:'armour',rarity:'Epic',lvl:5,hp:50,xp:3,cost:0},
+ thorn_cuirass:{name:'Thornmaw Cuirass',slot:'armour',rarity:'Rare',lvl:3,hp:35,xp:2,cost:0},
+ thorn_spear:{name:'Thorn Spear',slot:'weapon',rarity:'Rare',lvl:3,hp:5,xp:6,cost:0}};
+const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6},thorn_cuirass:{mat:'thorn_scale',n:4},thorn_spear:{mat:'thorn_scale',n:3}};
 const SKILLS={str:{name:'Heavy Hand',icon:'⚔',max:5,desc:'+10% damage to the real-life boss per level.'},
  int:{name:'Scholar',icon:'📖',max:5,desc:'+5% XP from everything per level.'},
  dis:{name:'Steady Resolve',icon:'🛡',max:5,desc:'−10% missed-habit and bad-habit damage per level.'},
@@ -320,6 +323,8 @@ const ACH=[
  {id:'l10',icon:'🏔',name:'Seasoned',desc:'Reach level 10',xp:150,sp:1,p:()=>[levelInfo().level,10]},
  {id:'sk1',icon:'✨',name:'First Skill',desc:'Unlock your first skill',xp:20,p:()=>[Object.values(S.skills).reduce((a,b)=>a+b,0),1]},
  {id:'gear',icon:'🛡',name:'Fully Kitted',desc:'Equip weapon, armour and accessory',xp:60,p:()=>[Object.keys(S.equip).length,3]},
+ {id:'inv1',icon:'🔍',name:'Tracker',desc:'Complete your first investigation',xp:50,p:()=>[S.hunt.done?1:0,1]},
+ {id:'allclues',icon:'👣',name:'Every Clue',desc:'Discover every clue in an investigation',xp:50,p:()=>[S.hunt.clues.length,CLUES.length]},
  {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
  {id:'bad7',icon:'🌱',name:'Steady Will',desc:'7 days within a bad-habit target',xp:80,p:()=>[Math.max(0,...S.bad.map(badStreak)),7]}];
 function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints++;addXp(a.xp,`Achievement: ${a.name}`);ch=true}});if(ch)save()}
@@ -353,7 +358,7 @@ function pickChoice(i){const c=dc[i];if(!c)return;c.act?.();const who=near&&NPCS
 const render2=()=>{if(page==='Monster Hunts'&&!dc.length)render()};
 function interact(){if(dc.length||!near)return;const H=S.hunt;
  if(NPCS[near.id]){if(!H.talked.includes(near.id)){H.talked.push(near.id);hlog(`Met ${NPCS[near.id].n}`)}say(NPCS[near.id].node(),NPCS[near.id].n);return}
- const c=near.clue;H.clues.push(c.id);addXp(15,`Clue: ${c.name}`);hlog(`Found: ${c.name}`);
+ const c=near.clue;H.clues.push(c.id);H.times=H.times||{};H.times[c.id]=Date.now();addXp(15,`Clue: ${c.name}`);hlog(`Found: ${c.name}`);
  say({text:`${c.name}: ${c.text}`,choices:[{t:'Continue'}]},'');
  if(H.clues.length===CLUES.length&&!H.done){H.done=true;S.player.skillPoints++;addXp(100,'Investigation complete');hlog('Investigation complete: the beast is a Thornmaw Stalker');toast('Investigation complete! +1 skill point')}
  save()}
@@ -378,5 +383,49 @@ addEventListener('keydown',e=>{if(page!=='Monster Hunts'||!S.player.gameUnlocked
 addEventListener('keyup',e=>{delete keys[e.key]});
 document.addEventListener('pointerdown',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)keys[k]=true});
 addEventListener('pointerup',()=>{['L','R','U','D'].forEach(k=>delete keys[k])});
+/* ---------- Stage 4: monster journal ---------- */
+let jsel='thornmaw',jf='all';
+const MONS=[{id:'thornmaw',name:'Thornmaw Stalker',cls:'Beast',rarity:'Uncommon',habitat:'Eastern forest',threat:3,size:'About 5 m tall'},
+ {id:'m2',cls:'Wyrm',locked:1},{id:'m3',cls:'Swamp',locked:1},{id:'m4',cls:'Insectoid',locked:1},{id:'m5',cls:'Armoured',locked:1}];
+const RNAMES=['Unknown','Rumoured','Discovered','Investigated','Studied','Mastered'];
+const INFO=[
+ {sec:'Physical',label:'Description',need:'prints',text:'A heavy predator that walks upright on two legs.'},
+ {sec:'Physical',label:'Anatomy',need:'prints',text:'Three-toed feet and a thick tail that drags on the ground.'},
+ {sec:'Physical',label:'Size',need:'scratch',text:'Roughly five metres tall.'},
+ {sec:'Physical',label:'Distinguishing features',need:'nest',text:'Thorn-like scales that it sheds around its den.'},
+ {sec:'Behaviour',label:'Feeding',need:'dung',text:'Carnivore that takes livestock, wool and all.'},
+ {sec:'Behaviour',label:'Hunting habits',need:'remains',text:'Bites prey through and kills where it hunts.'},
+ {sec:'Behaviour',label:'Territory',need:'scratch',text:'Marks trees with claw gouges high on the trunk.'},
+ {sec:'Behaviour',label:'Sleeping location',need:'nest',text:'A hollow in the eastern forest.'},
+ {sec:'General',label:'Habitat',need:'branches',text:'Roams the eastern forest, away from the road.'},
+ {sec:'Weaknesses',label:'Weak points',need:'hunt',text:'Learned from a successful hunt (arrives with combat).'},
+ {sec:'Weaknesses',label:'Resistances',need:'hunt',text:'Learned from a successful hunt (arrives with combat).'}];
+const mon=id=>S.mon[id]||{enc:0,wins:0,losses:0};
+function rlevel(id){if(id!=='thornmaw')return 0;const H=S.hunt,w=mon(id).wins;return w>=3?5:w>=1?4:H.done?3:H.clues.length?2:H.started?1:0}
+const JR=[{id:'tracks',name:'All tracks found',desc:'Find every clue for a monster',xp:50,ok:()=>S.hunt.clues.length>=CLUES.length},
+ {id:'weak',name:'Weaknesses identified',desc:'Win a hunt against a monster',xp:75,ok:()=>mon('thornmaw').wins>0},
+ {id:'master',name:'Monster mastered',desc:'Reach research level 5 on any monster',xp:200,sp:1,ok:()=>rlevel('thornmaw')>=5},
+ {id:'full',name:'Complete the bestiary',desc:'Master every monster',xp:1000,sp:1,ok:()=>MONS.every(m=>!m.locked&&rlevel(m.id)>=5)}];
+function checkJournal(){JR.forEach(r=>{if(!S.jr[r.id]&&r.ok()){S.jr[r.id]=Date.now();if(r.sp)S.player.skillPoints++;addXp(r.xp,`Journal: ${r.name}`);save()}})}
+const art=f=>`<svg viewBox="0 0 120 80" style="width:100%;max-height:90px"><g fill="${f?'#5a3d1e':'#2b2418'}" opacity="${f?1:.5}"><ellipse cx="60" cy="48" rx="34" ry="18"/><circle cx="96" cy="34" r="11"/><path d="M26 50L4 66l26-8z"/><path d="M44 32l4-14 4 14M58 30l4-16 4 16M72 32l4-14 4 14"/><rect x="48" y="60" width="7" height="16"/><rect x="68" y="60" width="7" height="16"/></g></svg>`;
+function journalView(){
+ if(!S.player.gameUnlocked)return`<h1>Monster journal</h1><div class="panel">Unlock Monster Hunts in the Reward shop to start your bestiary.</div>`;
+ const found=m=>!m.locked&&rlevel(m.id)>0,H=S.hunt;
+ const classes=[...new Set(MONS.filter(found).map(m=>m.cls))];
+ const chips=['all','found','unknown',...classes].map(c=>`<button class="btn sm ${jf===c?'gold':'ghost'}" data-a="jf:${c}">${{all:'All',found:'Discovered',unknown:'Undiscovered'}[c]||c}</button>`).join(' ');
+ const list=MONS.filter(m=>jf==='all'||(jf==='found'&&found(m))||(jf==='unknown'&&!found(m))||(found(m)&&m.cls===jf));
+ const cards=list.map(m=>`<button class="parch card" data-a="jsel:${m.id}" style="${jsel===m.id?'outline:2px solid var(--gold)':''}">${art(found(m))}<div>${found(m)?m.name:'Unknown creature'}</div><small>${found(m)?`${m.cls} · research ${rlevel(m.id)}/5`:'Undiscovered'}</small></button>`).join('');
+ const m=MONS.find(x=>x.id===jsel)||MONS[0];let entry;
+ if(!found(m))entry=`<div class="parch"><h2>Unknown creature</h2><p>No one has seen this creature yet. More monsters arrive in later updates.</p></div>`;
+ else{const lv=rlevel(m.id),st=mon(m.id),shown=INFO.filter(r=>r.need==='hunt'?st.wins>0:H.clues.includes(r.need));
+  const sec=n=>`<h3>${n}</h3>`+INFO.filter(r=>r.sec===n).map(r=>`<div><strong>${r.label}:</strong> ${shown.includes(r)?r.text:'<em>???</em>'}</div>`).join('');
+  const d=t=>t?new Date(t).toLocaleDateString():'never';
+  entry=`<div class="parch"><h2>${m.name}</h2><div class="grid" style="grid-template-columns:140px 1fr"><div>${art(true)}</div><div>${m.cls} · ${m.rarity} · Threat ${m.threat}/5 · ${H.clues.includes('branches')?m.habitat:'Habitat unknown'}<br>Research level ${lv}: ${RNAMES[lv]}${bar('xp',lv/5)}<small>Levels 4 and 5 need successful hunts. Info known: ${shown.length}/${INFO.length}</small></div></div>
+  ${['General','Physical','Behaviour','Weaknesses'].map(sec).join('')}
+  <h3>Evidence</h3>${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong> <small>${c.x<380?'Village road':'Eastern forest'} · found ${d((H.times||{})[c.id])}<br>${c.text}<br>Reveals: ${INFO.filter(r=>r.need===c.id).map(r=>r.label).join(', ')||'general knowledge'}</small></div></div>`).join('')||'<small>No evidence yet.</small>'}
+  <h3>Hunting history</h3><div>Encounters: ${st.enc} · Victories: ${st.wins} · Defeats: ${st.losses}</div><div>First encounter: ${d(st.first||(H.times||{}).prints)} · First victory: ${d(st.firstWin)}</div><div>Fastest defeat: ${st.fastest?st.fastest+' turns':'none'} · Highest damage: ${st.maxDmg||0}</div>
+  <h3>Materials and crafting</h3>${['thorn_cuirass','thorn_spear'].map(id=>{const r=RECIPES[id];return`<div>${ITEMS[id].name}: ${r.n} thorn scales (you have ${S.mats[r.mat]||0}) · ${S.inv.includes(id)?'crafted':'craft in Equipment'}</div>`}).join('')}<small>Thorn scales drop from a successful hunt.</small></div>`}
+ const rw=JR.map(r=>`<div class="row"><div class="g"><strong>${S.jr[r.id]?'✔ ':''}${r.name}</strong><small>${r.desc} · ${r.xp} XP${r.sp?' + skill point':''}</small></div></div>`).join('');
+ return`<h1>Monster journal</h1><div class="panel">${chips}</div><div class="grid">${cards}</div>${entry}<div class="panel"><h2>Journal rewards</h2>${rw}</div>`}
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);

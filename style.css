@@ -36,3 +36,6 @@ label{font-size:.85rem;color:var(--dim)}
 @media(max-width:700px){body{flex-direction:column}nav{width:100%;height:auto;display:flex;overflow-x:auto;position:static}nav button{white-space:nowrap;width:auto}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .pad button{padding:4px 10px}
+.parch{background:#d9c7a0;color:#3a2a14;border:3px double #6b4a2b;border-radius:4px;padding:14px;margin-bottom:16px;font-family:'Palatino Linotype',Georgia,serif}
+.parch h2,.parch h3{color:#5a2f12;font-style:italic;margin:10px 0 4px}.parch small{color:#5a4a34}.parch .bar{background:#bda97f}
+button.card{text-align:center;cursor:pointer;font:inherit;margin:0}.parch .row{border-color:#b49e70}
