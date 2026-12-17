@@ -29,7 +29,7 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- lastTick:null,feed:[]};}
+ inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return defaultState();return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
 function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;return m}
@@ -38,7 +38,7 @@ function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){to
 /* ---------- XP / levels ---------- */
 const need=l=>Math.round(100*Math.pow(1.5,l-1)/5)*5; // 100,150,225,340...
 function levelInfo(){let xp=S.player.lifetimeXp,l=1;while(xp>=need(l)){xp-=need(l);l++}return{level:l,cur:xp,next:need(l)}}
-const xpMult=()=>{expireEffects();return S.effects.some(e=>e.kind==='xpboost')?1.25:1};
+const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100+sk('int')*0.05)};
 const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
 function addXp(n,why){
  const before=levelInfo().level;n=Math.round(n*xpMult());
@@ -48,12 +48,12 @@ function addXp(n,why){
  if(after>before){const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
   const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`;document.body.append(o);setTimeout(()=>o.remove(),1800);}
 }
-const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5;
+const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp')+sk('end')*10;
 function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.until>n)}
 
 /* ---------- health ---------- */
 function damage(n,why,key){
- if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale);if(n<=0)return;
+ if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale*(1-0.1*sk('dis')));if(n<=0)return;
  if(key&&S.damageLog.some(d=>d.key===key))return; // once per occurrence
  S.player.hp=Math.max(0,S.player.hp-n);S.damageLog.unshift({t:Date.now(),amount:n,why,key});
  toast(`−${n} HP — ${why}`,'bad');
@@ -74,12 +74,12 @@ function completeQuest(id){
  if(!S.completions.some(c=>c.key===ck)){
   S.completions.push({key:ck,id:q.id,name:q.name,cat:q.category,day:dayKey(new Date()),t:Date.now()});
   addXp(q.xp,q.name);
-  const bd=BOSS_DMG[q.difficulty]||20;S.boss.hp=Math.max(0,S.boss.hp-bd);
+  const bd=Math.round((BOSS_DMG[q.difficulty]||20)*(1+0.1*sk('str')));S.boss.hp=Math.max(0,S.boss.hp-bd);
   if(S.boss.hp===0)bossDefeated();
  }
  checkBonus();updateStreak();save();render();
 }
-function bossDefeated(){S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
+function bossDefeated(){S.mats.wyrm_scale=(S.mats.wyrm_scale||0)+2;toast('Looted 2 Wyrm Scales');S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
  S.boss.maxHp=Math.round(S.boss.maxHp*1.5);S.boss.hp=S.boss.maxHp;toast('Boss defeated! +1 skill point','gold')}
 function uncomplete(id){const q=S.quests.find(x=>x.id===id);if(!q||q.category==='todo')return;} // intentionally no undo: prevents XP exploits
 function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived);const done=qs.filter(isDone).length;return{done,total:qs.length}}
@@ -160,7 +160,7 @@ function buy(id){
 
 /* ---------- UI helpers ---------- */
 function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
-const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Rewards','Statistics','Settings'];
+const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Statistics','Settings'];
 let page='Dashboard';
 function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
 const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
@@ -236,7 +236,19 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div><label>Penalties</label><select name="penalties"><option value="1" ${s.penalties?'selected':''}>Enabled</option><option value="0" ${!s.penalties?'selected':''}>Disabled</option></select></div>
  <button class="btn gold">Save settings</button></form></div>
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
- <button class="btn ghost" data-a="reset:">Reset everything</button></div>`}
+ <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
+Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${s}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id]):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
+ return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">🧙</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
+ <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills: +${sk('end')*10} HP, +${sk('int')*5}% XP, +${sk('str')*10}% boss damage, −${sk('dis')*10}% penalties</div></div>
+ <div class="panel"><h2>Equipped</h2>${['weapon','armour','accessory'].map(slot).join('')}</div></div>`},
+'Skill Tree'(){return`<h1>Skill tree</h1><div class="panel">Skill points: <strong>${S.player.skillPoints}</strong> (earned from levelling, achievements and bosses) <button class="btn sm ghost" data-a="respec:">Reset skills (100 XP)</button></div>
+ <div class="grid">${Object.entries(SKILLS).map(([id,k])=>`<div class="panel"><h2>${k.icon} ${k.name}</h2><small>${k.desc}</small><div>Level ${sk(id)}/${k.max}</div>${bar('xp',sk(id)/k.max)}<button class="btn sm gold" data-a="skill:${id}" ${S.player.skillPoints<1||sk(id)>=k.max?'disabled':''}>Upgrade (1 point)</button></div>`).join('')}</div>`},
+Equipment(){const eq=Object.values(S.equip);
+ const row=(id,btns)=>{const it=ITEMS[id];return`<div class="row"><div class="g"><strong>${esc(it.name)}</strong> <span class="tag">${it.rarity}</span><small>${it.slot} · lvl ${it.lvl} · ${itemStats(it)}</small></div>${btns}</div>`};
+ return`<h1>Equipment</h1><div class="panel"><h2>Inventory</h2>${S.inv.map(id=>row(id,eq.includes(id)?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:`<button class="btn sm" data-a="equip:${id}">Equip</button>`)).join('')||'<small>Nothing owned yet. Buy gear below.</small>'}</div>
+ <div class="panel"><h2>Shop (spendable XP: ${spendable()})</h2>${Object.keys(ITEMS).filter(id=>!RECIPES[id]&&!S.inv.includes(id)).map(id=>row(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
+ <div class="panel"><h2>Crafting</h2><div>Wyrm Scales: ${S.mats.wyrm_scale||0} <small>(dropped by the Forest Wyrm boss)</small></div>${Object.entries(RECIPES).map(([id,r])=>row(id,S.inv.includes(id)?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${(S.mats[r.mat]||0)<r.n?'disabled':''}>${r.n} Scales</button>`)).join('')}</div>`},
+Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
  return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.due?' · due '+q.due:''}</small></div>
@@ -248,6 +260,12 @@ const ACT={
  delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
  delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
  buy:id=>buy(id),
+ equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
+ unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
+ buyitem:id=>{const it=ITEMS[id];if(S.inv.includes(id)||spendable()<it.cost){toast('Cannot buy','bad');return}S.player.xpSpent+=it.cost;S.inv.push(id);S.redemptions.unshift({t:Date.now(),name:it.name,cost:it.cost});toast('Bought '+it.name);save();render()},
+ craft:id=>{const r=RECIPES[id];if(S.inv.includes(id)||(S.mats[r.mat]||0)<r.n){toast('Missing materials','bad');return}S.mats[r.mat]-=r.n;S.inv.push(id);toast('Crafted '+ITEMS[id].name);save();render()},
+ skill:id=>{const k=SKILLS[id];if(S.player.skillPoints<1||sk(id)>=k.max){toast('Cannot upgrade','bad');return}S.player.skillPoints--;S.skills[id]=sk(id)+1;save();render()},
+ respec:()=>{const c=100;if(spendable()<c){toast('Respec costs 100 spendable XP','bad');return}const n=Object.values(S.skills).reduce((a,b)=>a+b,0);if(!n)return;S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
  export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
  reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=defaultState();tick();render()}}
 };
@@ -261,7 +279,40 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
   S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();
+function render(){checkAch();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
+const ITEMS={
+ iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
+ hunter_bow_axe:{name:'Hunter\'s Axe',slot:'weapon',rarity:'Uncommon',lvl:3,hp:5,xp:3,cost:200},
+ leather_vest:{name:'Leather Vest',slot:'armour',rarity:'Common',lvl:1,hp:15,xp:0,cost:80},
+ chain_mail:{name:'Chain Mail',slot:'armour',rarity:'Rare',lvl:4,hp:30,xp:0,cost:300},
+ lucky_charm:{name:'Lucky Charm',slot:'accessory',rarity:'Uncommon',lvl:2,hp:0,xp:5,cost:250},
+ wyrm_blade:{name:'Wyrmfang Blade',slot:'weapon',rarity:'Epic',lvl:5,hp:10,xp:8,cost:0},
+ wyrm_armour:{name:'Wyrmscale Armour',slot:'armour',rarity:'Epic',lvl:5,hp:50,xp:3,cost:0}};
+const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6}};
+const SKILLS={str:{name:'Heavy Hand',icon:'⚔',max:5,desc:'+10% damage to the real-life boss per level.'},
+ int:{name:'Scholar',icon:'📖',max:5,desc:'+5% XP from everything per level.'},
+ dis:{name:'Steady Resolve',icon:'🛡',max:5,desc:'−10% missed-habit and bad-habit damage per level.'},
+ end:{name:'Thick Skin',icon:'❤',max:5,desc:'+10 maximum HP per level.'}};
+const sk=id=>S.skills[id]||0;
+const bonus=stat=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[stat]||0),0);
+const itemStats=it=>[it.hp?`+${it.hp} HP`:'',it.xp?`+${it.xp}% XP`:''].filter(Boolean).join(', ')||'no bonus';
+function clampHp(){S.player.hp=Math.min(S.player.hp,maxHp())}
+const nQ=()=>S.completions.length;
+const ACH=[
+ {id:'q1',icon:'🗡',name:'First Blood',desc:'Complete 1 quest',xp:10,p:()=>[nQ(),1]},
+ {id:'q50',icon:'⚒',name:'Journeyman',desc:'Complete 50 quests',xp:75,p:()=>[nQ(),50]},
+ {id:'q100',icon:'🏅',name:'Veteran',desc:'Complete 100 quests',xp:150,sp:1,p:()=>[nQ(),100]},
+ {id:'q500',icon:'👑',name:'Legend',desc:'Complete 500 quests',xp:500,sp:1,p:()=>[nQ(),500]},
+ {id:'s3',icon:'🔥',name:'Kindled',desc:'3-day streak',xp:30,p:()=>[S.stats.bestStreak,3]},
+ {id:'s7',icon:'🌟',name:'Unbroken',desc:'7-day streak',xp:100,sp:1,p:()=>[S.stats.bestStreak,7]},
+ {id:'s30',icon:'🌋',name:'Relentless',desc:'30-day streak',xp:400,sp:1,p:()=>[S.stats.bestStreak,30]},
+ {id:'l5',icon:'📈',name:'Rising Hunter',desc:'Reach level 5',xp:50,p:()=>[levelInfo().level,5]},
+ {id:'l10',icon:'🏔',name:'Seasoned',desc:'Reach level 10',xp:150,sp:1,p:()=>[levelInfo().level,10]},
+ {id:'sk1',icon:'✨',name:'First Skill',desc:'Unlock your first skill',xp:20,p:()=>[Object.values(S.skills).reduce((a,b)=>a+b,0),1]},
+ {id:'gear',icon:'🛡',name:'Fully Kitted',desc:'Equip weapon, armour and accessory',xp:60,p:()=>[Object.keys(S.equip).length,3]},
+ {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
+ {id:'bad7',icon:'🌱',name:'Steady Will',desc:'7 days within a bad-habit target',xp:80,p:()=>[Math.max(0,...S.bad.map(badStreak)),7]}];
+function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints++;addXp(a.xp,`Achievement: ${a.name}`);ch=true}});if(ch)save()}
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
