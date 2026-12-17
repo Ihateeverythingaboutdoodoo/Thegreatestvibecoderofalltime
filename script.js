@@ -29,7 +29,7 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},jr:{},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
 function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
@@ -243,12 +243,12 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
  <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
 'Monster Journal'(){return journalView()},
-'Monster Hunts'(){const H=S.hunt;
+'Monster Hunts'(){const H=S.hunt;if(C)return combatView();
  if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is locked</h2><p>Unlock the monster-hunting game permanently for ${r.cost} XP. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
  return`<h1>Monster hunts</h1><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas>
  <div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
  <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button> <button class="btn gold" data-a="act:">Interact</button></span></div></div>
- <div class="grid"><div class="panel"><h2>Contract: the vanishing sheep</h2>${H.done?'<p>Complete. The creature is a <strong>Thornmaw Stalker</strong>: a heavy, two-legged predator, about five metres tall, nesting in the eastern forest. Its weaknesses are still unknown.</p>':H.started?'<p>Follow the trail east and gather every clue.</p>':'<p>Speak to Edda in the village.</p>'}
+ <div class="grid"><div class="panel"><h2>Contract: the vanishing sheep</h2>${H.done?'<p>Complete. The creature is a <strong>Thornmaw Stalker</strong>: a heavy, two-legged predator, about five metres tall, nesting in the eastern forest. Fight it to learn its weaknesses.</p><button class="btn gold" data-a="fight:">Hunt the Thornmaw Stalker</button>':H.started?'<p>Follow the trail east and gather every clue.</p>':'<p>Speak to Edda in the village.</p>'}
  <div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
  ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong><small>${c.text}</small></div></div>`).join('')}</div>
  <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins in the village.</small>'}</div></div>`},
@@ -283,6 +283,7 @@ const ACT={
  delq:id=>{if(confirm('Delete this quest? Earned XP is kept.')){S.quests=S.quests.filter(q=>q.id!==id);save();render()}},
  delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
  delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
+ fight:()=>fight(),play:i=>playCard(+i),endturn:()=>endTurn(),retreat:()=>{C=null;render()},closefight:()=>{C=null;render()},
  rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
  editq:id=>{const q=S.quests.find(x=>x.id===id);if(!q)return;const n=prompt('Quest name',q.name);if(n===null)return;q.name=n.trim()||q.name;
@@ -321,13 +322,13 @@ const ITEMS={
  thorn_cuirass:{name:'Thornmaw Cuirass',slot:'armour',rarity:'Rare',lvl:3,hp:35,xp:2,cost:0},
  thorn_spear:{name:'Thorn Spear',slot:'weapon',rarity:'Rare',lvl:3,hp:5,xp:6,cost:0}};
 const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6},thorn_cuirass:{mat:'thorn_scale',n:4},thorn_spear:{mat:'thorn_scale',n:3}};
-const SKILLS={str:{name:'Heavy Hand',icon:'⚔',max:5,desc:'+10% damage to the real-life boss per level.'},
+const SKILLS={str:{name:'Heavy Hand',icon:'⚔',max:5,desc:'+10% damage to the real-life boss and +1 damage on attack cards, per level.'},
  int:{name:'Scholar',icon:'📖',max:5,desc:'+5% XP from everything per level.'},
  dis:{name:'Steady Resolve',icon:'🛡',max:5,desc:'−10% missed-habit and bad-habit damage per level.'},
- end:{name:'Thick Skin',icon:'❤',max:5,desc:'+10 maximum HP per level.'}};
+ end:{name:'Thick Skin',icon:'❤',max:5,desc:'+10 maximum HP and +1 starting block each combat turn, per level.'}};
 const sk=id=>S.skills[id]||0;
 const bonus=stat=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[stat]||0),0);
-const itemStats=it=>[it.hp?`+${it.hp} HP`:'',it.xp?`+${it.xp}% XP`:''].filter(Boolean).join(', ')||'no bonus';
+const itemStats=it=>[it.hp?`+${it.hp} HP`:'',it.xp?`+${it.xp}% XP`:'',it.atk?`+${it.atk} card damage`:'',it.def?`+${it.def} block each turn`:''].filter(Boolean).join(', ')||'no bonus';
 function clampHp(){S.player.hp=Math.min(S.player.hp,maxHp())}
 const nQ=()=>S.completions.length;
 const ACH=[
@@ -342,6 +343,8 @@ const ACH=[
  {id:'l10',icon:'🏔',name:'Seasoned',desc:'Reach level 10',xp:150,sp:1,p:()=>[levelInfo().level,10]},
  {id:'sk1',icon:'✨',name:'First Skill',desc:'Unlock your first skill',xp:20,p:()=>[Object.values(S.skills).reduce((a,b)=>a+b,0),1]},
  {id:'gear',icon:'🛡',name:'Fully Kitted',desc:'Equip weapon, armour and accessory',xp:60,p:()=>[Object.keys(S.equip).length,3]},
+ {id:'win1',icon:'⚔',name:'First Hunt',desc:'Defeat your first monster',xp:75,sp:1,p:()=>[S.mon.thornmaw.wins>0?1:0,1]},
+ {id:'flaw',icon:'💎',name:'Untouched',desc:'Defeat a monster without taking damage',xp:100,p:()=>[S.hunt.flawless?1:0,1]},
  {id:'inv1',icon:'🔍',name:'Tracker',desc:'Complete your first investigation',xp:50,p:()=>[S.hunt.done?1:0,1]},
  {id:'allclues',icon:'👣',name:'Every Clue',desc:'Discover every clue in an investigation',xp:50,p:()=>[S.hunt.clues.length,CLUES.length]},
  {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
@@ -446,5 +449,47 @@ function journalView(){
   <h3>Materials and crafting</h3>${['thorn_cuirass','thorn_spear'].map(id=>{const r=RECIPES[id];return`<div>${ITEMS[id].name}: ${r.n} thorn scales (you have ${S.mats[r.mat]||0}) · ${S.inv.includes(id)?'crafted':'craft in Equipment'}</div>`}).join('')}<small>Thorn scales drop from a successful hunt.</small></div>`}
  const rw=JR.map(r=>`<div class="row"><div class="g"><strong>${S.jr[r.id]?'✔ ':''}${r.name}</strong><small>${r.desc} · ${r.xp} XP${r.sp?' + skill point':''}</small></div></div>`).join('');
  return`<h1>Monster journal</h1><div class="panel">${chips}</div><div class="grid">${cards}</div>${entry}<div class="panel"><h2>Journal rewards</h2>${rw}</div>`}
+/* ---------- Stage 5: card combat ---------- */
+let C=null;
+Object.entries({iron_sword:['atk',2],hunter_bow_axe:['atk',3],thorn_spear:['atk',4],wyrm_blade:['atk',5],leather_vest:['def',2],chain_mail:['def',4],thorn_cuirass:['def',3],wyrm_armour:['def',5]}).forEach(([id,[k,v]])=>ITEMS[id][k]=v);
+const CARDS={strike:{n:'Strike',t:'Attack',c:1,d:6,txt:'Deal 6 damage.'},heavy:{n:'Heavy Attack',t:'Attack',c:2,d:14,txt:'Deal 14 damage.'},
+ pierce:{n:'Piercing Blow',t:'Attack',c:1,d:5,pierce:1,txt:'Deal 5 damage. Ignores block.'},block:{n:'Block',t:'Defence',c:1,b:5,txt:'Gain 5 block.'},
+ brace:{n:'Brace',t:'Defence',c:2,b:12,txt:'Gain 12 block.'},poison:{n:'Venom Vial',t:'Utility',c:1,p:3,txt:'Apply 3 poison.'},
+ focus:{n:'Second Wind',t:'Utility',c:0,e:1,txt:'Gain 1 energy.'},enduring:{n:'Enduring Strength',t:'Special',c:2,d:8,b:5,txt:'Deal 8 damage and gain 5 block.'},
+ analytical:{n:'Analytical Strike',t:'Special',c:1,d:6,reveal:2,txt:'Deal 6 damage and reveal the next two intentions.'}};
+const INT=[{k:'Claw swipe',d:11,txt:'Preparing a claw swipe (11 damage)'},{k:'Guard',b:12,txt:'Preparing defence (12 block)'},
+ {k:'Heavy slam',d:24,txt:'Preparing a heavy attack (24 damage)'},{k:'Double rend',d:7,x:2,txt:'Preparing a double strike (2 × 7 damage)'}];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const gear=k=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[k]||0),0);
+function fight(){if(!S.hunt.done)return;const pmax=Math.round(maxHp()*(S.player.injuredUntil?0.75:1)),deck=[];
+ Object.entries(S.cards).forEach(([id,n])=>{for(let i=0;i<n;i++)deck.push(id)});
+ C={mhp:150,mmax:150,mb:0,poison:0,php:pmax,pmax,blk:0,en:3,turn:1,draw:shuffle(deck),disc:[],hand:[],log:['The Thornmaw Stalker steps out of the trees.'],best:0,done:null,reveal:0};startTurn();render()}
+function drawN(n){while(n-->0){if(!C.draw.length){C.draw=shuffle(C.disc);C.disc=[]}if(!C.draw.length)return;C.hand.push(C.draw.pop())}}
+function startTurn(){C.en=3;C.blk=gear('def')+sk('end');C.reveal=0;drawN(5)}
+const intent=(k=0)=>INT[(C.turn-1+k)%INT.length];
+function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd||cd.c>C.en)return;C.en-=cd.c;C.hand.splice(i,1);C.disc.push(id);
+ if(cd.d){const raw=cd.d+gear('atk')+sk('str');C.best=Math.max(C.best,raw);let d=raw;if(!cd.pierce&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n}: ${d} damage`)}
+ if(cd.b)C.blk+=cd.b;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.reveal)C.reveal=cd.reveal;
+ if(C.mhp<=0)endFight(true);render()}
+function endTurn(){if(!C||C.done)return;C.disc.push(...C.hand);C.hand=[];C.mb=0;
+ if(C.poison>0){C.mhp=Math.max(0,C.mhp-C.poison);C.log.unshift(`Poison deals ${C.poison}`);C.poison--;if(C.mhp<=0){endFight(true);render();return}}
+ const it=intent();if(it.b)C.mb+=it.b;
+ if(it.d)for(let h=0;h<(it.x||1);h++){let d=it.d;const a=Math.min(C.blk,d);C.blk-=a;d-=a;C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`)}else C.log.unshift(it.k);
+ if(C.php<=0){endFight(false);render();return}C.turn++;startTurn();render()}
+function endFight(win){C.done=win?'win':'lose';C.loot=[];const H=S.hunt,m=S.mon.thornmaw;m.enc++;m.first=m.first||Date.now();
+ if(win){const first=m.wins===0;m.wins++;m.firstWin=m.firstWin||Date.now();m.fastest=m.fastest?Math.min(m.fastest,C.turn):C.turn;m.maxDmg=Math.max(m.maxDmg||0,C.best);
+  if(C.php===C.pmax)H.flawless=true;
+  if(first){addXp(150,'Defeated the Thornmaw Stalker');S.player.skillPoints++;['enduring','analytical'].forEach(c=>{S.cards[c]=1;C.loot.push('Card: '+CARDS[c].n)})}
+  const today=dayKey(new Date());if(H.lootDay!==today){H.lootDay=today;const n=first?3:1;S.mats.thorn_scale=(S.mats.thorn_scale||0)+n;C.loot.push(`${n} thorn scale${n>1?'s':''}`)}else C.loot.push('Materials already collected today');
+  hlog(`Defeated the Thornmaw Stalker in ${C.turn} turns`)}
+ else{m.losses++;hlog('Fell to the Thornmaw Stalker and retreated')}save()}
+function combatView(){const c=C,it=intent();
+ const res=c.done?`<div class="panel"><h2>${c.done==='win'?'Victory!':'Defeated'}</h2><p>${c.done==='win'?'The Thornmaw Stalker falls. '+(c.loot.join(' · ')||''):'You retreat to the village. Nothing is lost; learn from the fight and try again.'}</p><button class="btn gold" data-a="closefight:">Return to the village</button></div>`:'';
+ return`<h1>Hunt: Thornmaw Stalker</h1><div class="grid"><div class="panel"><h2>Stalker ${c.mhp}/${c.mmax}</h2>${bar('boss',c.mhp/c.mmax)}${art(true)}<div>${c.done?'':`<strong>${it.txt}</strong>`}</div>
+ ${c.reveal&&!c.done?`<small>Next: ${intent(1).k}, then ${intent(2).k}</small><br>`:''}<small>Block ${c.mb} · Poison ${c.poison}</small></div>
+ <div class="panel"><h2>You ${c.php}/${c.pmax}</h2>${bar('hp',c.php/c.pmax)}<div>Energy ${c.en}/3 · Block ${c.blk} · Turn ${c.turn}</div><small>Draw ${c.draw.length} · Discard ${c.disc.length}${S.player.injuredUntil?' · Injured: −25% HP':''}</small></div></div>${res}
+ ${c.done?'':`<div class="panel"><h2>Hand</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${cd.c>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${cd.c}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
+ <p><button class="btn gold" data-a="endturn:">End turn</button> <button class="btn ghost" data-a="retreat:">Retreat</button></p></div>`}
+ <div class="panel"><h2>Combat log</h2>${c.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')}</div>`}
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
