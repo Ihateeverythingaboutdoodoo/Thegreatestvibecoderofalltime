@@ -15,8 +15,8 @@ const periodKey=(cat,d=new Date())=>cat==='daily'?dayKey(d):cat==='weekly'?weekK
 
 /* ---------- shared data model ---------- */
 function defaultState(){return{version:VERSION,
- player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null},
- settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:5},
+ player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null,lastRest:null},
+ settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:5,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2},
  quests:[],completions:[],damageLog:[],bad:[],badLog:[],
  rewards:[
   {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},
@@ -29,16 +29,16 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},jr:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},jr:{},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
-function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
+function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
 
 /* ---------- XP / levels ---------- */
 const need=l=>Math.round(100*Math.pow(1.5,l-1)/5)*5; // 100,150,225,340...
 function levelInfo(){let xp=S.player.lifetimeXp,l=1;while(xp>=need(l)){xp-=need(l);l++}return{level:l,cur:xp,next:need(l)}}
-const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100+sk('int')*0.05)};
+const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100+sk('int')*0.05)*(S.player.injuredUntil?0.8:1)*(S.effects.some(e=>e.kind==='rested')?1.1:1)};
 const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
 function addXp(n,why){
  const before=levelInfo().level;n=Math.round(n*xpMult());
@@ -59,6 +59,7 @@ function damage(n,why,key){
  toast(`−${n} HP — ${why}`,'bad');
  if(S.player.hp===0&&!S.player.injuredUntil){S.player.injuredUntil=Date.now()+864e5;toast('You are injured. Heal with a potion or rest a day.','bad')}
 }
+function recoverCheck(){if(S.player.injuredUntil&&S.player.hp>=Math.ceil(maxHp()*0.25)){S.player.injuredUntil=null;toast('You have recovered from your injury.')}}
 function heal(n){S.player.hp=Math.min(maxHp(),S.player.hp+n)}
 
 /* ---------- quests ---------- */
@@ -73,7 +74,7 @@ function completeQuest(id){
  const ck=`${q.id}|${k}`; // one XP award per quest per period
  if(!S.completions.some(c=>c.key===ck)){
   S.completions.push({key:ck,id:q.id,name:q.name,cat:q.category,day:dayKey(new Date()),t:Date.now()});
-  addXp(q.xp,q.name);
+  addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
   const bd=Math.round((BOSS_DMG[q.difficulty]||20)*(1+0.1*sk('str')));S.boss.hp=Math.max(0,S.boss.hp-bd);
   if(S.boss.hp===0)bossDefeated();
  }
@@ -100,7 +101,7 @@ function tick(){
   if(last){const d=new Date(last+'T00:00');d.setDate(d.getDate()+1);let n=0;
    while(dayKey(d)<today&&n++<14){S.quests.filter(q=>q.category==='daily'&&!q.archived&&q.createdKey&&q.createdKey<=dayKey(d)&&q.progressKey!==dayKey(d)).forEach(q=>damage(q.missHp,`Missed daily: ${q.name}`,`miss|${q.id}|${dayKey(d)}`));d.setDate(d.getDate()+1)}
    const days=Math.min(14,Math.round((new Date(today+'T00:00')-new Date(last+'T00:00'))/864e5));
-   if(S.player.hp>0)heal(days*S.settings.regenPerDay);
+   heal(days*S.settings.regenPerDay);recoverCheck();
   }
   if(S.player.injuredUntil&&Date.now()>S.player.injuredUntil){S.player.injuredUntil=null;S.player.hp=Math.max(S.player.hp,Math.round(maxHp()/2));toast('You have recovered from your injury.')}
   S.lastTick=today;
@@ -152,7 +153,7 @@ function buy(id){
  if(spendable()<r.cost){toast('Not enough spendable XP','bad');return}
  if(r.type==='game'&&r.effect==='unlock'&&S.player.gameUnlocked){return}
  S.player.xpSpent+=r.cost;S.redemptions.unshift({t:Date.now(),name:r.name,cost:r.cost});
- if(r.effect==='heal')heal(r.amount);
+ if(r.effect==='heal'){S.cons[r.amount]=(S.cons[r.amount]||0)+1;toast('Added to your pack')}
  if(r.effect==='xpboost')S.effects.push({kind:'xpboost',until:Date.now()+r.hours*36e5});
  if(r.effect==='unlock')S.player.gameUnlocked=true;
  toast(`Purchased: ${r.name}`);save();render();
@@ -160,7 +161,7 @@ function buy(id){
 
 /* ---------- UI helpers ---------- */
 function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
-const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Monster Journal','Statistics','Settings'];
+const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Health','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Monster Journal','Statistics','Settings'];
 let page='Dashboard';
 function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
 const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
@@ -176,10 +177,10 @@ Dashboard(){
  return`<h1>${esc(p.name)}, Level ${L.level}</h1>
  <div class="grid"><div class="panel"><h2>Character</h2>
   <div>XP ${L.cur}/${L.next} <small>· lifetime ${p.lifetimeXp} · spendable ${spendable()}</small></div>${bar('xp',L.cur/L.next)}
-  <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured</span>':''}</div>${bar('hp',p.hp/maxHp())}
+  <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured (−20% XP)</span>':''}</div>${bar('hp',p.hp/maxHp())}
   <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
   <div>Quests completed: ${S.completions.length}</div>
-  ${S.effects.map(e=>`<span class="tag">XP boost until ${new Date(e.until).toLocaleString()}</span>`).join('')}</div>
+  ${S.effects.map(e=>`<span class="tag">${e.kind==='rested'?'Rested (+10% XP)':'XP boost'} until ${new Date(e.until).toLocaleString()}</span>`).join('')}</div>
  <div class="panel"><h2>Daily bonus</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${S.bonus.claimed?'Claimed':'Reward'}: ${b.xp} XP</small></div></div>
  <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
  <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
@@ -195,7 +196,7 @@ Quests(){
  <div><label>Times per period</label><input name="target" type="number" min="1" value="1"></div>
  <div><label>Icon</label><input name="icon" maxlength="2" placeholder="⚔"></div>
  <div><label>Due date (optional)</label><input name="due" type="date"></div>
- <div><label>HP lost if missed</label><input name="missHp" type="number" min="0" value="3"></div>
+ <div><label>HP lost if missed</label><input name="missHp" type="number" min="0" placeholder="category default"></div>
  <button class="btn gold">Add quest</button></form></div>
  ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}`},
 'Bad Habits'(){
@@ -231,6 +232,10 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div><label>Character name</label><input name="name" value="${esc(S.player.name)}"></div>
  <div><label>Base max HP</label><input name="maxHp" type="number" min="20" value="${s.maxHp}"></div>
  <div><label>Daily HP regeneration</label><input name="regenPerDay" type="number" min="0" value="${s.regenPerDay}"></div>
+ <div><label>Default HP lost: missed daily</label><input name="missHpDaily" type="number" min="0" value="${s.missHpDaily}"></div>
+ <div><label>Default HP lost: missed weekly</label><input name="missHpWeekly" type="number" min="0" value="${s.missHpWeekly}"></div>
+ <div><label>Default HP lost: missed monthly</label><input name="missHpMonthly" type="number" min="0" value="${s.missHpMonthly}"></div>
+ <div><label>HP healed per completed quest</label><input name="healPerQuest" type="number" min="0" value="${s.healPerQuest}"></div>
  <div><label>Penalty strength (0–2)</label><input name="penaltyScale" type="number" step="0.1" min="0" max="2" value="${s.penaltyScale}"></div>
  <div><label>Week starts on</label><select name="weekStart">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<option value="${i}" ${i===s.weekStart?'selected':''}>${d}</option>`).join('')}</select></div>
  <div><label>Penalties</label><select name="penalties"><option value="1" ${s.penalties?'selected':''}>Enabled</option><option value="0" ${!s.penalties?'selected':''}>Disabled</option></select></div>
@@ -247,6 +252,15 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
  ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong><small>${c.text}</small></div></div>`).join('')}</div>
  <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins in the village.</small>'}</div></div>`},
+Health(){const p=S.player,rested=p.lastRest===dayKey(new Date());
+ const pots=Object.entries(S.cons).filter(([,n])=>n>0);
+ return`<h1>Health</h1><div class="grid"><div class="panel"><h2>${p.hp}/${maxHp()} HP</h2>${bar('hp',p.hp/maxHp())}
+ ${p.injuredUntil?`<div><span class="tag">Injured</span> −20% XP until you reach ${Math.ceil(maxHp()*.25)} HP (or ${new Date(p.injuredUntil).toLocaleString()})</div>`:'<div>No injuries.</div>'}
+ ${S.effects.map(e=>`<div><span class="tag">${e.kind==='rested'?'Rested (+10% XP)':'XP boost'}</span> until ${new Date(e.until).toLocaleString()}</div>`).join('')}
+ <p><button class="btn gold" data-a="rest:" ${rested?'disabled':''}>${rested?'Rested today':'Rest: heal 10% and +10% XP for 12h'}</button></p>
+ <small>Recovery: +${S.settings.healPerQuest} HP per completed quest, +${S.settings.regenPerDay} HP per day, potions and rest. Penalties are ${S.settings.penalties?'on':'off'} (change in Settings).</small></div>
+ <div class="panel"><h2>Potions</h2>${pots.map(([a,n])=>`<div class="row"><div class="g">Healing potion (+${a} HP) ×${n}</div><button class="btn sm" data-a="usepot:${a}" ${p.hp>=maxHp()?'disabled':''}>Use</button></div>`).join('')||'<small>None. Buy some in the reward shop.</small>'}</div></div>
+ <div class="panel"><h2>Damage history</h2>${S.damageLog.slice(0,30).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`},
 Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${s}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id]):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
  return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">🧙</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
  <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills: +${sk('end')*10} HP, +${sk('int')*5}% XP, +${sk('str')*10}% boss damage, −${sk('dis')*10}% penalties</div></div>
@@ -261,14 +275,19 @@ Equipment(){const eq=Object.values(S.equip);
 Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
- return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.due?' · due '+q.due:''}</small></div>
- <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
+ return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?' · due '+q.due:''}</small></div>
+ <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="editq:${q.id}">Edit</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
 
 const ACT={
  done:id=>completeQuest(id),
  delq:id=>{if(confirm('Delete this quest? Earned XP is kept.')){S.quests=S.quests.filter(q=>q.id!==id);save();render()}},
  delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
  delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
+ rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
+ usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
+ editq:id=>{const q=S.quests.find(x=>x.id===id);if(!q)return;const n=prompt('Quest name',q.name);if(n===null)return;q.name=n.trim()||q.name;
+  if(q.category!=='todo'){const h=prompt('HP lost if missed (0 = none)',q.missHp);if(h!==null&&h.trim()!==''&&!isNaN(h))q.missHp=Math.max(0,Math.round(+h))}
+  const x=prompt('XP reward',q.xp);if(x!==null&&x.trim()!==''&&!isNaN(x)&&+x>0)q.xp=Math.round(+x);save();render()},
  buy:id=>buy(id),jsel:id=>{jsel=id;render()},jf:id=>{jf=id;render()},dlg:i=>pickChoice(+i),act:()=>interact(),
  equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
  unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
@@ -281,13 +300,13 @@ const ACT={
 };
 const FORM={
  quest:f=>{const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
-  target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:Number(f.missHp)||0,progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false});save();render()},
+  target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0),progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false});save();render()},
  bad:f=>{S.bad.push({id:uid(),name:f.name.trim(),goal:f.goal,limit:Number(f.limit)||0,unit:f.unit,hp:Number(f.hp)||0,createdKey:dayKey(new Date()),rewarded:[]});save();render()},
  badlog:f=>logBad(f.id,f.amount),
  reward:f=>{S.rewards.push({id:uid(),name:f.name.trim(),cost:Number(f.cost),type:'real',custom:true});save();render()},
  settings:f=>{S.player.name=f.name||'Hunter';S.settings.maxHp=Number(f.maxHp)||100;S.settings.regenPerDay=Number(f.regenPerDay)||0;
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
-  S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
+  ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
 function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
