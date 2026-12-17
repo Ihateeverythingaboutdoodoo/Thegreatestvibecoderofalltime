@@ -16,7 +16,7 @@ const periodKey=(cat,d=new Date())=>cat==='daily'?dayKey(d):cat==='weekly'?weekK
 /* ---------- shared data model ---------- */
 function defaultState(){return{version:VERSION,
  player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null,lastRest:null},
- settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:5,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2},
+ settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:2,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2},
  quests:[],completions:[],damageLog:[],bad:[],badLog:[],
  rewards:[
   {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},
@@ -36,14 +36,14 @@ function migrate(d){const base=defaultState();const m={...base,...d,player:{...b
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
 
 /* ---------- XP / levels ---------- */
-const need=l=>Math.round(100*Math.pow(1.5,l-1)/5)*5; // 100,150,225,340...
+const need=l=>l<=4?[100,150,225,325][l-1]:Math.round(325*Math.pow(1.4,l-4)/5)*5;
 function levelInfo(){let xp=S.player.lifetimeXp,l=1;while(xp>=need(l)){xp-=need(l);l++}return{level:l,cur:xp,next:need(l)}}
 const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100+sk('int')*0.05)*(S.player.injuredUntil?0.8:1)*(S.effects.some(e=>e.kind==='rested')?1.1:1)};
 const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
 function addXp(n,why){
  const before=levelInfo().level;n=Math.round(n*xpMult());
  S.player.lifetimeXp+=n;S.feed.unshift({t:Date.now(),text:`+${n} XP · ${why}`});S.feed=S.feed.slice(0,30);
- toast(`+${n} XP — ${why}`);
+ toast(`+${n} XP — ${why}`);floatXp(n);
  const after=levelInfo().level;
  if(after>before){const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
   const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`;document.body.append(o);setTimeout(()=>o.remove(),1800);}
@@ -174,8 +174,8 @@ document.addEventListener('submit',e=>{e.preventDefault();FORM[e.target.dataset.
 const V={
 Dashboard(){
  const L=levelInfo(),p=S.player,b=curBonus(),[ba,bt]=b.test(),open=S.quests.filter(q=>q.category==='todo'&&!q.completed);
- return`<h1>${esc(p.name)}, Level ${L.level}</h1>
- <div class="grid"><div class="panel"><h2>Character</h2>
+ return`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1>${esc(p.name)}, Level ${L.level}</h1><button class="btn gold" data-a="quickadd:">+ Quick add quest</button></div>
+ <div class="grid"><div class="panel"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div style="font-size:3.2rem">🧙</div><div><small>Weapon: ${esc((ITEMS[S.equip.weapon]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.armour]||{}).name||'none')}</small></div></div>
   <div>XP ${L.cur}/${L.next} <small>· lifetime ${p.lifetimeXp} · spendable ${spendable()}</small></div>${bar('xp',L.cur/L.next)}
   <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured (−20% XP)</span>':''}</div>${bar('hp',p.hp/maxHp())}
   <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
@@ -185,7 +185,12 @@ Dashboard(){
  <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
  <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
  <div class="panel"><h2>To-do quests</h2>${open.map(q=>questRow(q)).join('')||'<small>No open to-dos. Add one in Quests.</small>'}</div></div>
- <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>`},
+ <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>
+ <div class="grid"><div class="panel"><h2>Recent completions</h2>${S.completions.slice(-5).reverse().map(c=>`<div class="row"><div class="g">${esc(c.name)}<small>${c.cat} · ${c.day}</small></div></div>`).join('')||'<small>Nothing completed yet.</small>'}</div>
+ <div class="panel"><h2>Bad habits</h2>${S.bad.map(h=>`<div class="row"><div class="g">${esc(h.name)}<small>${badToday(h)}/${h.limit} today · ${badStreak(h)} days within target</small></div></div>`).join('')||'<small>None tracked.</small>'}</div>
+ <div class="panel"><h2>Rewards you can afford</h2>${S.rewards.filter(r=>r.cost<=spendable()&&!(r.effect==='unlock'&&p.gameUnlocked)).slice(0,4).map(r=>`<div class="row"><div class="g">${esc(r.name)}<small>${r.cost} XP</small></div></div>`).join('')||'<small>Keep earning XP. Spendable: '+spendable()+'.</small>'}</div>
+ <div class="panel"><h2>Recent achievements</h2>${Object.entries(S.ach).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id])=>{const a=ACH.find(x=>x.id===id);return a?`<div class="row"><div style="font-size:1.4rem">${a.icon}</div><div class="g">${a.name}<small>${a.desc}</small></div></div>`:''}).join('')||'<small>None yet.</small>'}</div>
+ <div class="panel"><h2>Monster hunts</h2>${!p.gameUnlocked?'<small>Locked. Unlock in the reward shop.</small>':S.hunt.done?`<div>Contract complete. Hunt wins: ${S.mon.thornmaw.wins}.</div>`:S.hunt.started?`<div>Investigating: ${S.hunt.clues.length}/${CLUES.length} clues.</div>`:'<div>Speak to Edda in the village.</div>'}</div></div>`},
 Quests(){
  const sec=(cat,label)=>`<div class="panel"><h2>${label}</h2>${S.quests.filter(q=>q.category===cat&&!q.archived&&!(cat==='todo'&&q.completed)).map(questRow).join('')||'<small>None yet.</small>'}</div>`;
  return`<h1>Quests</h1><div class="panel"><h2>New quest</h2><form data-f="quest">
@@ -275,7 +280,7 @@ Equipment(){const eq=Object.values(S.equip);
 Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
- return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?' · due '+q.due:''}</small></div>
+ return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
  <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="editq:${q.id}">Edit</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
 
 const ACT={
@@ -286,9 +291,9 @@ const ACT={
  fight:()=>fight(),play:i=>playCard(+i),endturn:()=>endTurn(),retreat:()=>{C=null;render()},closefight:()=>{C=null;render()},
  rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
- editq:id=>{const q=S.quests.find(x=>x.id===id);if(!q)return;const n=prompt('Quest name',q.name);if(n===null)return;q.name=n.trim()||q.name;
-  if(q.category!=='todo'){const h=prompt('HP lost if missed (0 = none)',q.missHp);if(h!==null&&h.trim()!==''&&!isNaN(h))q.missHp=Math.max(0,Math.round(+h))}
-  const x=prompt('XP reward',q.xp);if(x!==null&&x.trim()!==''&&!isNaN(x)&&+x>0)q.xp=Math.round(+x);save();render()},
+ editq:id=>{editId=id;render();scrollTo(0,0)},
+ canceledit:()=>{editId=null;render()},
+ quickadd:()=>{page='Quests';editId=null;render();setTimeout(()=>{const i=document.querySelector('form[data-f=quest] input[name=name]');if(i&&i.focus)i.focus()},0)},
  buy:id=>buy(id),jsel:id=>{jsel=id;render()},jf:id=>{jf=id;render()},dlg:i=>pickChoice(+i),act:()=>interact(),
  equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
  unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
@@ -300,7 +305,7 @@ const ACT={
  reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=migrate(defaultState());tick();render()}}
 };
 const FORM={
- quest:f=>{const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
+ quest:f=>{if(f.id)return editQuest(f);const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
   target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0),progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false});save();render()},
  bad:f=>{S.bad.push({id:uid(),name:f.name.trim(),goal:f.goal,limit:Number(f.limit)||0,unit:f.unit,hp:Number(f.hp)||0,createdKey:dayKey(new Date()),rewarded:[]});save();render()},
  badlog:f=>logBad(f.id,f.amount),
@@ -309,7 +314,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();if(page==='Monster Hunts')startGame();else stopGame();
+function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);const old=snapUI();$('#view').innerHTML=V[page]();animateUI(old);fillEdit();if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -491,5 +496,25 @@ function combatView(){const c=C,it=intent();
  ${c.done?'':`<div class="panel"><h2>Hand</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${cd.c>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${cd.c}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
  <p><button class="btn gold" data-a="endturn:">End turn</button> <button class="btn ghost" data-a="retreat:">Retreat</button></p></div>`}
  <div class="panel"><h2>Combat log</h2>${c.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')}</div>`}
+/* ---------- polish: edit form, animations ---------- */
+let editId=null,lastPage=null;
+function editQuest(f){const q=S.quests.find(x=>x.id===f.id);if(!q){editId=null;return render()}
+ let cat=f.category;if(cat!==q.category){if(S.completions.some(c=>c.id===q.id)){toast('Category cannot change after a quest has been completed. Create a new quest instead.','bad');cat=q.category}else{q.category=cat;q.progress=0;q.progressKey=periodKey(cat);q.createdKey=periodKey(cat)}}
+ q.name=f.name.trim()||q.name;q.desc=f.desc;q.difficulty=f.difficulty;q.icon=f.icon;q.due=f.due;
+ q.xp=Number(f.xp)>0?Number(f.xp):DIFF[f.difficulty];q.target=cat==='todo'?1:Math.max(1,Number(f.target)||1);
+ q.missHp=f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0);
+ editId=null;toast('Quest updated');save();render()}
+function fillEdit(){if(!editId||page!=='Quests')return;const q=S.quests.find(x=>x.id===editId),f=$('form[data-f=quest]');if(!q||!f||!f.elements)return;
+ ['name','desc','category','difficulty','icon','due'].forEach(k=>{if(f.elements[k])f.elements[k].value=q[k]||''});
+ f.elements.xp.value=q.xp;f.elements.target.value=q.target;f.elements.missHp.value=q.missHp;
+ f.insertAdjacentHTML('afterbegin',`<input type="hidden" name="id" value="${q.id}">`);
+ f.querySelector('button').textContent='Save changes';f.insertAdjacentHTML('beforeend','<button type="button" class="btn ghost" data-a="canceledit:">Cancel</button>');
+ const h=f.parentElement.querySelector('h2');if(h)h.textContent='Edit quest'}
+const qa=sel=>document.querySelectorAll?[...document.querySelectorAll(sel)]:[];
+function snapUI(){return{p:lastPage,r:qa('.ring .fg').map(e=>e.style.strokeDashoffset),b:qa('.bar i').map(e=>e.style.width)}}
+function animateUI(o){const same=o.p===page;lastPage=page;if(!same)return;
+ const go=(els,old,prop)=>{if(els.length!==old.length)return;els.forEach((e,i)=>{const t=e.style[prop];if(old[i]&&old[i]!==t){e.style[prop]=old[i];e.getBoundingClientRect();e.style[prop]=t}})};
+ go(qa('.ring .fg'),o.r,'strokeDashoffset');go(qa('.bar i'),o.b,'width')}
+function floatXp(n){const d=document.createElement('div');d.className='xpfloat';d.textContent='+'+n+' XP';document.body.append(d);setTimeout(()=>d.remove(),1200)}
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
