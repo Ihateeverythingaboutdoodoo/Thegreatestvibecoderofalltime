@@ -1,0 +1,267 @@
+'use strict';
+const SAVE_KEY='hunters-ledger',VERSION=1;
+const DIFF={'Very Easy':5,'Easy':10,'Medium':20,'Hard':35,'Very Hard':50};
+const BOSS_DMG={'Very Easy':10,'Easy':20,'Medium':40,'Hard':70,'Very Hard':100};
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+
+/* ---------- dates (local time) ---------- */
+const pad=n=>String(n).padStart(2,'0');
+const dayKey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const monthKey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}`;
+function weekKey(d,startDay){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()-startDay+7)%7));return dayKey(x)}
+const periodKey=(cat,d=new Date())=>cat==='daily'?dayKey(d):cat==='weekly'?weekKey(d,S.settings.weekStart):cat==='monthly'?monthKey(d):'once';
+
+/* ---------- shared data model ---------- */
+function defaultState(){return{version:VERSION,
+ player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null},
+ settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:5},
+ quests:[],completions:[],damageLog:[],bad:[],badLog:[],
+ rewards:[
+  {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},
+  {id:uid(),name:'Extra TV episode',cost:150,type:'real'},
+  {id:uid(),name:'Order takeaway',cost:250,type:'real'},
+  {id:uid(),name:'Gaming evening',cost:500,type:'real'},
+  {id:uid(),name:'Healing Potion (+30 HP)',cost:60,type:'game',effect:'heal',amount:30},
+  {id:uid(),name:'XP Boost (+25% for 48h)',cost:120,type:'game',effect:'xpboost',hours:48}],
+ redemptions:[],effects:[],
+ bonus:{day:null,id:null,claimed:false,history:[]},
+ boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
+ stats:{streak:0,bestStreak:0,lastStreakDay:null},
+ lastTick:null,feed:[]};}
+let S=load();
+function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return defaultState();return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
+function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;return m}
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
+
+/* ---------- XP / levels ---------- */
+const need=l=>Math.round(100*Math.pow(1.5,l-1)/5)*5; // 100,150,225,340...
+function levelInfo(){let xp=S.player.lifetimeXp,l=1;while(xp>=need(l)){xp-=need(l);l++}return{level:l,cur:xp,next:need(l)}}
+const xpMult=()=>{expireEffects();return S.effects.some(e=>e.kind==='xpboost')?1.25:1};
+const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
+function addXp(n,why){
+ const before=levelInfo().level;n=Math.round(n*xpMult());
+ S.player.lifetimeXp+=n;S.feed.unshift({t:Date.now(),text:`+${n} XP · ${why}`});S.feed=S.feed.slice(0,30);
+ toast(`+${n} XP — ${why}`);
+ const after=levelInfo().level;
+ if(after>before){const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
+  const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`;document.body.append(o);setTimeout(()=>o.remove(),1800);}
+}
+const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5;
+function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.until>n)}
+
+/* ---------- health ---------- */
+function damage(n,why,key){
+ if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale);if(n<=0)return;
+ if(key&&S.damageLog.some(d=>d.key===key))return; // once per occurrence
+ S.player.hp=Math.max(0,S.player.hp-n);S.damageLog.unshift({t:Date.now(),amount:n,why,key});
+ toast(`−${n} HP — ${why}`,'bad');
+ if(S.player.hp===0&&!S.player.injuredUntil){S.player.injuredUntil=Date.now()+864e5;toast('You are injured. Heal with a potion or rest a day.','bad')}
+}
+function heal(n){S.player.hp=Math.min(maxHp(),S.player.hp+n)}
+
+/* ---------- quests ---------- */
+const periodState=q=>{const k=periodKey(q.category);return q.progressKey===k?q.progress:0};
+function isDone(q){return q.category==='todo'?q.completed:periodState(q)>=q.target}
+function completeQuest(id){
+ const q=S.quests.find(x=>x.id===id);if(!q||isDone(q))return;
+ const k=periodKey(q.category);if(q.progressKey!==k){q.progressKey=k;q.progress=0}
+ q.progress++;
+ if(q.progress<q.target){toast(`${q.name}: ${q.progress}/${q.target}`);save();render();return}
+ if(q.category==='todo')q.completed=true;
+ const ck=`${q.id}|${k}`; // one XP award per quest per period
+ if(!S.completions.some(c=>c.key===ck)){
+  S.completions.push({key:ck,id:q.id,name:q.name,cat:q.category,day:dayKey(new Date()),t:Date.now()});
+  addXp(q.xp,q.name);
+  const bd=BOSS_DMG[q.difficulty]||20;S.boss.hp=Math.max(0,S.boss.hp-bd);
+  if(S.boss.hp===0)bossDefeated();
+ }
+ checkBonus();updateStreak();save();render();
+}
+function bossDefeated(){S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
+ S.boss.maxHp=Math.round(S.boss.maxHp*1.5);S.boss.hp=S.boss.maxHp;toast('Boss defeated! +1 skill point','gold')}
+function uncomplete(id){const q=S.quests.find(x=>x.id===id);if(!q||q.category==='todo')return;} // intentionally no undo: prevents XP exploits
+function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived);const done=qs.filter(isDone).length;return{done,total:qs.length}}
+
+/* ---------- resets & missed damage ---------- */
+function tick(){
+ const now=new Date(),today=dayKey(now);
+ const last=S.lastTick;
+ if(last!==today){
+  // evaluate every period that ended since last visit (cap lookback to 14 days)
+  S.quests.filter(q=>q.category!=='todo'&&!q.archived&&q.createdKey).forEach(q=>{
+   const pk=q.progressKey;if(!pk)return;
+   const cur=periodKey(q.category);
+   if(pk!==cur&&q.progress<q.target&&pk>=q.createdKey)damage(q.missHp,`Missed ${q.category}: ${q.name}`,`miss|${q.id}|${pk}`);
+  });
+  S.quests.forEach(q=>{if(q.category!=='todo'&&q.progressKey!==periodKey(q.category)){}});
+  // missed days with no interaction at all
+  if(last){const d=new Date(last+'T00:00');d.setDate(d.getDate()+1);let n=0;
+   while(dayKey(d)<today&&n++<14){S.quests.filter(q=>q.category==='daily'&&!q.archived&&q.createdKey&&q.createdKey<=dayKey(d)&&q.progressKey!==dayKey(d)).forEach(q=>damage(q.missHp,`Missed daily: ${q.name}`,`miss|${q.id}|${dayKey(d)}`));d.setDate(d.getDate()+1)}
+   const days=Math.min(14,Math.round((new Date(today+'T00:00')-new Date(last+'T00:00'))/864e5));
+   if(S.player.hp>0)heal(days*S.settings.regenPerDay);
+  }
+  if(S.player.injuredUntil&&Date.now()>S.player.injuredUntil){S.player.injuredUntil=null;S.player.hp=Math.max(S.player.hp,Math.round(maxHp()/2));toast('You have recovered from your injury.')}
+  S.lastTick=today;
+ }
+ if(S.bonus.day!==today)newBonus(today);
+ // bad-habit penalties are applied at log time; here we only expire effects
+ expireEffects();save();
+}
+function updateStreak(){
+ const today=dayKey(new Date()),c=counts('daily');
+ if(c.total&&c.done===c.total&&S.stats.lastStreakDay!==today){
+  const y=new Date();y.setDate(y.getDate()-1);
+  S.stats.streak=S.stats.lastStreakDay===dayKey(y)?S.stats.streak+1:1;
+  S.stats.lastStreakDay=today;S.stats.bestStreak=Math.max(S.stats.bestStreak,S.stats.streak);
+ }
+}
+
+/* ---------- daily bonus ---------- */
+const BONUSES=[
+ {id:'all',text:'Complete all daily quests',xp:50,test:()=>{const c=counts('daily');return[c.done,Math.max(c.total,1)]}},
+ {id:'three',text:'Complete three quests today',xp:30,test:()=>[Math.min(3,todayCount()),3]},
+ {id:'hard',text:'Complete a Hard or Very Hard quest',xp:30,test:()=>[todayDone(q=>DIFF[q.difficulty]>=35)?1:0,1]},
+ {id:'todo',text:'Finish a to-do quest',xp:15,test:()=>[todayDone(q=>q.category==='todo')?1:0,1]}];
+const todayCount=()=>S.completions.filter(c=>c.day===dayKey(new Date())).length;
+const todayDone=f=>S.completions.some(c=>c.day===dayKey(new Date())&&f(S.quests.find(q=>q.id===c.id)||{}));
+function newBonus(today){S.bonus.day=today;S.bonus.id=BONUSES[Math.floor(Math.random()*BONUSES.length)].id;S.bonus.claimed=false}
+const curBonus=()=>BONUSES.find(b=>b.id===S.bonus.id)||BONUSES[0];
+function checkBonus(){const b=curBonus(),[a,t]=b.test();if(a>=t&&!S.bonus.claimed){S.bonus.claimed=true;S.bonus.history.push({day:S.bonus.day,text:b.text,xp:b.xp});addXp(b.xp,`Bonus: ${b.text}`)}}
+
+/* ---------- bad habits ---------- */
+function logBad(id,amount){
+ const h=S.bad.find(x=>x.id===id);if(!h)return;amount=Number(amount)||1;
+ const entry={id:uid(),habit:id,amount,t:Date.now(),day:dayKey(new Date())};S.badLog.push(entry);
+ const total=badToday(h);
+ // penalty only when crossing the limit, once per day per habit; never on a single occurrence under target
+ if(total>h.limit)damage(h.hp,`Over limit: ${h.name}`,`bad|${h.id}|${entry.day}`);
+ else toast(`Logged ${h.name} (${total}/${h.limit} today)`);
+ save();render();
+}
+const badToday=h=>S.badLog.filter(l=>l.habit===h.id&&l.day===dayKey(new Date())).reduce((a,l)=>a+l.amount,0);
+function badStreak(h){let n=0;const d=new Date();while(n<365){const k=dayKey(d);if(k<h.createdKey)break;const t=S.badLog.filter(l=>l.habit===h.id&&l.day===k).reduce((a,l)=>a+l.amount,0);if(t>h.limit)break;n++;d.setDate(d.getDate()-1)}return n}
+function claimBadReward(h){const s=badStreak(h);
+ for(const [d,xp] of [[3,15],[7,40],[30,150]]){const key=`${h.id}|${d}|${Math.floor(s/d)}`;
+  if(s>=d&&!(h.rewarded||[]).includes(d+'|'+h.id+'|'+h.createdKey+'|'+Math.floor((s-d)/d*0))&&!(h.rewarded||[]).includes(d)){h.rewarded=[...(h.rewarded||[]),d];addXp(xp,`${d} days within target: ${h.name}`)}}}
+
+/* ---------- shop ---------- */
+function buy(id){
+ const r=S.rewards.find(x=>x.id===id);if(!r)return;
+ if(spendable()<r.cost){toast('Not enough spendable XP','bad');return}
+ if(r.type==='game'&&r.effect==='unlock'&&S.player.gameUnlocked){return}
+ S.player.xpSpent+=r.cost;S.redemptions.unshift({t:Date.now(),name:r.name,cost:r.cost});
+ if(r.effect==='heal')heal(r.amount);
+ if(r.effect==='xpboost')S.effects.push({kind:'xpboost',until:Date.now()+r.hours*36e5});
+ if(r.effect==='unlock')S.player.gameUnlocked=true;
+ toast(`Purchased: ${r.name}`);save();render();
+}
+
+/* ---------- UI helpers ---------- */
+function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
+const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Rewards','Statistics','Settings'];
+let page='Dashboard';
+function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
+const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
+function nav(){$('#nav').innerHTML=`<h2 style="padding:0 18px">Hunter's Ledger</h2>`+PAGES.map(p=>`<button class="${p===page?'on':''}" data-p="${p}">${p}</button>`).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b){page=b.dataset.p;render()}
+ const a=e.target.closest('[data-a]');if(!a)return;const[act,id]=a.dataset.a.split(':');ACT[act]?.(id,a)});
+document.addEventListener('submit',e=>{e.preventDefault();FORM[e.target.dataset.f]?.(Object.fromEntries(new FormData(e.target)),e.target)});
+
+/* ---------- pages ---------- */
+const V={
+Dashboard(){
+ const L=levelInfo(),p=S.player,b=curBonus(),[ba,bt]=b.test(),open=S.quests.filter(q=>q.category==='todo'&&!q.completed);
+ return`<h1>${esc(p.name)}, Level ${L.level}</h1>
+ <div class="grid"><div class="panel"><h2>Character</h2>
+  <div>XP ${L.cur}/${L.next} <small>· lifetime ${p.lifetimeXp} · spendable ${spendable()}</small></div>${bar('xp',L.cur/L.next)}
+  <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured</span>':''}</div>${bar('hp',p.hp/maxHp())}
+  <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
+  <div>Quests completed: ${S.completions.length}</div>
+  ${S.effects.map(e=>`<span class="tag">XP boost until ${new Date(e.until).toLocaleString()}</span>`).join('')}</div>
+ <div class="panel"><h2>Daily bonus</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${S.bonus.claimed?'Claimed':'Reward'}: ${b.xp} XP</small></div></div>
+ <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
+ <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
+ <div class="panel"><h2>To-do quests</h2>${open.map(q=>questRow(q)).join('')||'<small>No open to-dos. Add one in Quests.</small>'}</div></div>
+ <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>`},
+Quests(){
+ const sec=(cat,label)=>`<div class="panel"><h2>${label}</h2>${S.quests.filter(q=>q.category===cat&&!q.archived&&!(cat==='todo'&&q.completed)).map(questRow).join('')||'<small>None yet.</small>'}</div>`;
+ return`<h1>Quests</h1><div class="panel"><h2>New quest</h2><form data-f="quest">
+ <div><label>Name</label><input name="name" required></div><div><label>Description</label><input name="desc"></div>
+ <div><label>Category</label><select name="category"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="todo">To-do</option></select></div>
+ <div><label>Difficulty</label><select name="difficulty">${Object.keys(DIFF).map(d=>`<option ${d==='Medium'?'selected':''}>${d}</option>`).join('')}</select></div>
+ <div><label>Custom XP (optional)</label><input name="xp" type="number" min="1"></div>
+ <div><label>Times per period</label><input name="target" type="number" min="1" value="1"></div>
+ <div><label>Icon</label><input name="icon" maxlength="2" placeholder="⚔"></div>
+ <div><label>Due date (optional)</label><input name="due" type="date"></div>
+ <div><label>HP lost if missed</label><input name="missHp" type="number" min="0" value="3"></div>
+ <button class="btn gold">Add quest</button></form></div>
+ ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}`},
+'Bad Habits'(){
+ return`<h1>Bad habits</h1><div class="panel"><h2>Track a habit to reduce</h2><form data-f="bad">
+ <div><label>Name</label><input name="name" required></div><div><label>Goal</label><input name="goal" placeholder="Under 30 min a day"></div>
+ <div><label>Daily limit</label><input name="limit" type="number" min="0" value="1"></div><div><label>Unit</label><input name="unit" value="times"></div>
+ <div><label>HP penalty when over limit</label><input name="hp" type="number" min="0" value="3"></div>
+ <button class="btn gold">Add habit</button></form></div>
+ ${S.bad.map(h=>{const t=badToday(h);return`<div class="panel"><h2>${esc(h.name)}</h2><small>${esc(h.goal)}</small>
+ <div>Today: ${t}/${h.limit} ${esc(h.unit)} · ${badStreak(h)} days within target</div>${bar(t>h.limit?'hp':'xp',h.limit?t/h.limit:1)}
+ <form data-f="badlog" style="margin-top:8px"><input type="hidden" name="id" value="${h.id}"><div><label>Amount</label><input name="amount" type="number" min="1" value="1"></div><button class="btn">Log occurrence</button><button type="button" class="btn ghost" data-a="delbad:${h.id}">Delete</button></form></div>`}).join('')||'<div class="panel"><small>No habits tracked yet. One slip is not failure; improvement is the goal.</small></div>'}`},
+'Boss Board'(){return`<h1>Boss board</h1><div class="panel"><h2>${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<div>${S.boss.hp} HP left of ${S.boss.maxHp}</div>
+ <small>Each quest deals damage by difficulty: ${Object.entries(BOSS_DMG).map(([k,v])=>k+' '+v).join(', ')}.</small></div>
+ <div class="panel"><h2>Defeated</h2>${S.boss.defeated.map(d=>`<div class="row"><div class="g">${esc(d.name)}<small>${new Date(d.t).toLocaleDateString()}</small></div></div>`).join('')||'<small>None yet.</small>'}</div>`},
+Rewards(){
+ const row=r=>`<div class="row"><div class="g"><strong>${esc(r.name)}</strong><small>${r.cost} XP</small></div><button class="btn sm gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Buy</button>${r.custom?`<button class="btn sm ghost" data-a="delrew:${r.id}">✕</button>`:''}</div>`;
+ return`<h1>Reward shop</h1><div class="panel">Spendable XP: <strong>${spendable()}</strong> <small>(spending never lowers your level)</small></div>
+ <div class="grid"><div class="panel"><h2>Real-life rewards</h2>${S.rewards.filter(r=>r.type==='real').map(row).join('')}
+ <form data-f="reward" style="margin-top:10px"><div><label>Custom reward</label><input name="name" required></div><div><label>XP cost</label><input name="cost" type="number" min="1" required></div><button class="btn">Add</button></form></div>
+ <div class="panel"><h2>In-game rewards</h2>${S.rewards.filter(r=>r.type==='game').map(row).join('')}</div></div>
+ <div class="panel"><h2>History</h2>${S.redemptions.slice(0,10).map(r=>`<div class="row"><div class="g">${esc(r.name)} <small>−${r.cost} XP · ${new Date(r.t).toLocaleString()}</small></div></div>`).join('')||'<small>No purchases.</small>'}</div>`},
+Statistics(){
+ const days=[];for(let i=27;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dayKey(d);days.push([k,S.completions.filter(c=>c.day===k).length])}
+ const mx=Math.max(1,...days.map(d=>d[1]));
+ return`<h1>Statistics</h1><div class="grid"><div class="panel"><h2>Progress</h2>
+ <div>Lifetime XP: ${S.player.lifetimeXp}</div><div>Spendable XP: ${spendable()}</div><div>XP spent: ${S.player.xpSpent}</div>
+ <div>Quests completed: ${S.completions.length}</div><div>Current streak: ${S.stats.streak}</div><div>Longest streak: ${S.stats.bestStreak}</div>
+ <div>Bosses defeated: ${S.boss.defeated.length}</div></div>
+ <div class="panel"><h2>Completion rates</h2>${['daily','weekly','monthly'].map(c=>{const x=counts(c);return`<div>${c}: ${x.done}/${x.total}</div>`+bar('xp',x.total?x.done/x.total:0)}).join('')}</div></div>
+ <div class="panel"><h2>Last 28 days</h2><div style="display:grid;grid-template-columns:repeat(14,1fr);gap:4px">${days.map(([k,n])=>`<div title="${k}: ${n}" style="aspect-ratio:1;border-radius:3px;background:rgba(95,191,138,${n?0.25+0.75*n/mx:0.07})"></div>`).join('')}</div></div>
+ <div class="panel"><h2>Damage history</h2>${S.damageLog.slice(0,10).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`},
+Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form data-f="settings">
+ <div><label>Character name</label><input name="name" value="${esc(S.player.name)}"></div>
+ <div><label>Base max HP</label><input name="maxHp" type="number" min="20" value="${s.maxHp}"></div>
+ <div><label>Daily HP regeneration</label><input name="regenPerDay" type="number" min="0" value="${s.regenPerDay}"></div>
+ <div><label>Penalty strength (0–2)</label><input name="penaltyScale" type="number" step="0.1" min="0" max="2" value="${s.penaltyScale}"></div>
+ <div><label>Week starts on</label><select name="weekStart">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<option value="${i}" ${i===s.weekStart?'selected':''}>${d}</option>`).join('')}</select></div>
+ <div><label>Penalties</label><select name="penalties"><option value="1" ${s.penalties?'selected':''}>Enabled</option><option value="0" ${!s.penalties?'selected':''}>Disabled</option></select></div>
+ <button class="btn gold">Save settings</button></form></div>
+ <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
+ <button class="btn ghost" data-a="reset:">Reset everything</button></div>`}
+};
+function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
+ return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.due?' · due '+q.due:''}</small></div>
+ <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
+
+const ACT={
+ done:id=>completeQuest(id),
+ delq:id=>{if(confirm('Delete this quest? Earned XP is kept.')){S.quests=S.quests.filter(q=>q.id!==id);save();render()}},
+ delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
+ delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
+ buy:id=>buy(id),
+ export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
+ reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=defaultState();tick();render()}}
+};
+const FORM={
+ quest:f=>{const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
+  target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:Number(f.missHp)||0,progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false});save();render()},
+ bad:f=>{S.bad.push({id:uid(),name:f.name.trim(),goal:f.goal,limit:Number(f.limit)||0,unit:f.unit,hp:Number(f.hp)||0,createdKey:dayKey(new Date()),rewarded:[]});save();render()},
+ badlog:f=>logBad(f.id,f.amount),
+ reward:f=>{S.rewards.push({id:uid(),name:f.name.trim(),cost:Number(f.cost),type:'real',custom:true});save();render()},
+ settings:f=>{S.player.name=f.name||'Hunter';S.settings.maxHp=Number(f.maxHp)||100;S.settings.regenPerDay=Number(f.regenPerDay)||0;
+  S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
+  S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
+};
+function render(){nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();
+ const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
+tick();render();
+setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
