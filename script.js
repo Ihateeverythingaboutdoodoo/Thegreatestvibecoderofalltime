@@ -29,10 +29,10 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[]},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
-function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return defaultState();return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
-function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;return m}
+function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
+function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
 
 /* ---------- XP / levels ---------- */
@@ -160,7 +160,7 @@ function buy(id){
 
 /* ---------- UI helpers ---------- */
 function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
-const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Statistics','Settings'];
+const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Statistics','Settings'];
 let page='Dashboard';
 function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
 const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
@@ -215,7 +215,7 @@ Rewards(){
  return`<h1>Reward shop</h1><div class="panel">Spendable XP: <strong>${spendable()}</strong> <small>(spending never lowers your level)</small></div>
  <div class="grid"><div class="panel"><h2>Real-life rewards</h2>${S.rewards.filter(r=>r.type==='real').map(row).join('')}
  <form data-f="reward" style="margin-top:10px"><div><label>Custom reward</label><input name="name" required></div><div><label>XP cost</label><input name="cost" type="number" min="1" required></div><button class="btn">Add</button></form></div>
- <div class="panel"><h2>In-game rewards</h2>${S.rewards.filter(r=>r.type==='game').map(row).join('')}</div></div>
+ <div class="panel"><h2>In-game rewards</h2>${S.rewards.filter(r=>r.type==='game'&&!(r.effect==='unlock'&&S.player.gameUnlocked)).map(row).join('')}</div></div>
  <div class="panel"><h2>History</h2>${S.redemptions.slice(0,10).map(r=>`<div class="row"><div class="g">${esc(r.name)} <small>−${r.cost} XP · ${new Date(r.t).toLocaleString()}</small></div></div>`).join('')||'<small>No purchases.</small>'}</div>`},
 Statistics(){
  const days=[];for(let i=27;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dayKey(d);days.push([k,S.completions.filter(c=>c.day===k).length])}
@@ -237,6 +237,15 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <button class="btn gold">Save settings</button></form></div>
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
  <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
+'Monster Hunts'(){const H=S.hunt;
+ if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is locked</h2><p>Unlock the monster-hunting game permanently for ${r.cost} XP. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
+ return`<h1>Monster hunts</h1><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas>
+ <div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
+ <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button> <button class="btn gold" data-a="act:">Interact</button></span></div></div>
+ <div class="grid"><div class="panel"><h2>Contract: the vanishing sheep</h2>${H.done?'<p>Complete. The creature is a <strong>Thornmaw Stalker</strong>: a heavy, two-legged predator, about five metres tall, nesting in the eastern forest. Its weaknesses are still unknown.</p>':H.started?'<p>Follow the trail east and gather every clue.</p>':'<p>Speak to Edda in the village.</p>'}
+ <div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
+ ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong><small>${c.text}</small></div></div>`).join('')}</div>
+ <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins in the village.</small>'}</div></div>`},
 Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${s}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id]):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
  return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">🧙</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
  <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills: +${sk('end')*10} HP, +${sk('int')*5}% XP, +${sk('str')*10}% boss damage, −${sk('dis')*10}% penalties</div></div>
@@ -259,7 +268,7 @@ const ACT={
  delq:id=>{if(confirm('Delete this quest? Earned XP is kept.')){S.quests=S.quests.filter(q=>q.id!==id);save();render()}},
  delbad:id=>{S.bad=S.bad.filter(h=>h.id!==id);save();render()},
  delrew:id=>{S.rewards=S.rewards.filter(r=>r.id!==id);save();render()},
- buy:id=>buy(id),
+ buy:id=>buy(id),dlg:i=>pickChoice(+i),act:()=>interact(),
  equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
  unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
  buyitem:id=>{const it=ITEMS[id];if(S.inv.includes(id)||spendable()<it.cost){toast('Cannot buy','bad');return}S.player.xpSpent+=it.cost;S.inv.push(id);S.redemptions.unshift({t:Date.now(),name:it.name,cost:it.cost});toast('Bought '+it.name);save();render()},
@@ -267,7 +276,7 @@ const ACT={
  skill:id=>{const k=SKILLS[id];if(S.player.skillPoints<1||sk(id)>=k.max){toast('Cannot upgrade','bad');return}S.player.skillPoints--;S.skills[id]=sk(id)+1;save();render()},
  respec:()=>{const c=100;if(spendable()<c){toast('Respec costs 100 spendable XP','bad');return}const n=Object.values(S.skills).reduce((a,b)=>a+b,0);if(!n)return;S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
  export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
- reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=defaultState();tick();render()}}
+ reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=migrate(defaultState());tick();render()}}
 };
 const FORM={
  quest:f=>{const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
@@ -279,7 +288,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';
   S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();
+function render(){checkAch();nav();S.bad.forEach(claimBadReward);$('#view').innerHTML=V[page]();if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -314,5 +323,60 @@ const ACH=[
  {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
  {id:'bad7',icon:'🌱',name:'Steady Will',desc:'7 days within a bad-habit target',xp:80,p:()=>[Math.max(0,...S.bad.map(badStreak)),7]}];
 function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints++;addXp(a.xp,`Achievement: ${a.name}`);ch=true}});if(ch)save()}
+/* ---------- Stage 3: monster hunting ---------- */
+const keys={},cl=(v,a,b)=>Math.max(a,Math.min(b,v));let raf=0,near=null,dc=[];
+const NPCS={edda:{n:'Edda',x:210,y:130,c:'#d4a84b',node:()=>eddaNode()},bram:{n:'Bram',x:140,y:290,c:'#5b9bd5',node:()=>bramNode()}};
+const CLUES=[
+ {id:'prints',x:330,y:250,name:'Huge footprints',text:'Deep three-toed prints a metre long. Something very heavy walks on two legs and drags a tail.'},
+ {id:'branches',x:520,y:150,need:'prints',name:'Broken branches',text:'Branches snapped four metres up. The creature is enormous and heads east, away from the road.'},
+ {id:'scratch',x:620,y:280,need:'branches',name:'Scratched tree',text:'Claw gouges high on the bark mark territory. From the spacing, about five metres tall.'},
+ {id:'dung',x:740,y:170,need:'scratch',name:'Dung',text:'Full of wool and bone fragments. A meat-eater, feeding on livestock. Not a bear.'},
+ {id:'remains',x:850,y:290,need:'dung',name:'Animal remains',text:'A sheep bitten clean through. Powerful jaws, and it kills where it hunts.'},
+ {id:'nest',x:940,y:200,need:'remains',name:'Nesting hollow',text:'Flattened bracken and shed thorny scales. This is the den of the Thornmaw Stalker.'}];
+const TREES=(()=>{let s=7;const r=()=>(s=s*16807%2147483647)/2147483647,a=[];for(let i=0;i<70;i++)a.push([400+r()*600,20+r()*320]);return a})();
+const hlog=t=>{S.hunt.log.unshift({t:Date.now(),text:t});save()};
+const avail=c=>S.hunt.started&&!S.hunt.clues.includes(c.id)&&(!c.need||S.hunt.clues.includes(c.need));
+const bye=t=>({text:t,choices:[{t:'Continue'}]});
+function eddaNode(){const H=S.hunt;
+ if(H.done)return bye('The Stalker has a name now, thanks to you. My sheep sleep soundly.');
+ if(H.started)return bye('Follow the tracks east, past the well. Be careful out there.');
+ return{text:'Three nights, six sheep gone. Will you look into it?',choices:[
+  {t:"I'll investigate.",act:()=>{H.started=true;hlog("Accepted Edda's contract: the vanishing sheep")},next:()=>bye('Thank you. Start with the mud east of the village.')},
+  {t:'What did you see?',next:()=>({text:'Heavy thuds at night on the east road. The dogs would not bark.',choices:[{t:'Back',next:eddaNode}]})}]}}
+function bramNode(){const H=S.hunt;
+ if(H.clues.includes('dung'))return bye('Wool in the dung? Not a bear, then. I was wrong, lad.');
+ return{text:'Bears, I say. Bears take sheep.',choices:[
+  {t:'Are you sure?',next:()=>bye('Hm. Bears do not snap branches four metres up. Trust the tracks over my guess.')},
+  {t:'Noted.',act:()=>hlog('Bram suspects a bear (unverified)')}]}}
+function say(node,who){dc=node.choices;const d=$('#dlg');if(!d)return;d.style.display='block';d.innerHTML=`<p>${who?`<strong>${who}:</strong> `:''}${esc(node.text)}</p>`+dc.map((c,i)=>`<button class="btn sm" data-a="dlg:${i}">${esc(c.t)}</button> `).join('')}
+function pickChoice(i){const c=dc[i];if(!c)return;c.act?.();const who=near&&NPCS[near.id]?NPCS[near.id].n:'';if(c.next){say(c.next(),who)}else{dc=[];$('#dlg').style.display='none'}save();render2()}
+const render2=()=>{if(page==='Monster Hunts'&&!dc.length)render()};
+function interact(){if(dc.length||!near)return;const H=S.hunt;
+ if(NPCS[near.id]){if(!H.talked.includes(near.id)){H.talked.push(near.id);hlog(`Met ${NPCS[near.id].n}`)}say(NPCS[near.id].node(),NPCS[near.id].n);return}
+ const c=near.clue;H.clues.push(c.id);addXp(15,`Clue: ${c.name}`);hlog(`Found: ${c.name}`);
+ say({text:`${c.name}: ${c.text}`,choices:[{t:'Continue'}]},'');
+ if(H.clues.length===CLUES.length&&!H.done){H.done=true;S.player.skillPoints++;addXp(100,'Investigation complete');hlog('Investigation complete: the beast is a Thornmaw Stalker');toast('Investigation complete! +1 skill point')}
+ save()}
+function stopGame(){cancelAnimationFrame(raf);raf=0}
+function startGame(){if(!S.player.gameUnlocked)return;const cv=$('#cv');if(!cv)return;const ctx=cv.getContext('2d'),H=S.hunt;dc=[];let last=performance.now();
+ const loop=t=>{if(!document.body.contains(cv))return;const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(!dc.length){const dx=(keys.ArrowRight||keys.d||keys.R?1:0)-(keys.ArrowLeft||keys.a||keys.L?1:0),dy=(keys.ArrowDown||keys.s||keys.D?1:0)-(keys.ArrowUp||keys.w||keys.U?1:0),m=Math.hypot(dx,dy)||1;
+   H.x=cl(H.x+dx/m*150*dt,10,990);H.y=cl(H.y+dy/m*150*dt,20,340)}
+  near=null;let bd=45;for(const[id,n]of Object.entries(NPCS)){const d=Math.hypot(n.x-H.x,n.y-H.y);if(d<bd){bd=d;near={id}}}
+  CLUES.forEach(c=>{const d=Math.hypot(c.x-H.x,c.y-H.y);if(avail(c)&&d<bd){bd=d;near={id:c.id,clue:c}}});
+  const h=$('#hint');if(h)h.textContent=dc.length?'':near?(NPCS[near.id]?`Press E to talk to ${NPCS[near.id].n}`:'Press E to investigate'):(H.started?'':'Find Edda in the village.');
+  draw(ctx,H);raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
+function draw(g,H){const cam=cl(H.x-320,0,360);g.save();g.clearRect(0,0,640,360);g.translate(-cam,0);
+ g.fillStyle='#2d3a2a';g.fillRect(0,0,380,360);g.fillStyle='#17261e';g.fillRect(380,0,640,360);
+ g.fillStyle='#5a4632';[[50,50,90,60],[240,30,100,60],[60,250,90,60]].forEach(r=>g.fillRect(...r));g.fillStyle='#3a3a44';g.beginPath();g.arc(300,210,14,0,7);g.fill();
+ g.fillStyle='#0e3a24';TREES.forEach(([x,y])=>{g.beginPath();g.arc(x,y,16,0,7);g.fill()});
+ CLUES.forEach(c=>{if(H.clues.includes(c.id)){g.fillStyle='#5fbf8a';g.fillRect(c.x-5,c.y-5,10,10)}else if(avail(c)){g.fillStyle='#ffe08a';g.beginPath();g.arc(c.x,c.y,6+Math.sin(Date.now()/200)*2,0,7);g.fill()}});
+ g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';g.fillText(n.n,n.x,n.y-16)});
+ g.fillStyle='#e8e4d8';g.beginPath();g.arc(H.x,H.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(H.x+8,H.y-12,3,16);g.restore()}
+addEventListener('keydown',e=>{if(page!=='Monster Hunts'||!S.player.gameUnlocked||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+ if(e.key.startsWith('Arrow')||e.key===' ')e.preventDefault();keys[e.key]=true;if(e.key==='e'||e.key===' ')interact()});
+addEventListener('keyup',e=>{delete keys[e.key]});
+document.addEventListener('pointerdown',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)keys[k]=true});
+addEventListener('pointerup',()=>{['L','R','U','D'].forEach(k=>delete keys[k])});
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
