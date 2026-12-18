@@ -41,3 +41,4 @@ label{font-size:.85rem;color:var(--dim)}
 button.card{text-align:center;cursor:pointer;font:inherit;margin:0}.parch .row{border-color:#b49e70}
 .xpfloat{position:fixed;left:50%;top:55%;transform:translateX(-50%);color:var(--gold);font-size:1.8rem;pointer-events:none;z-index:11;animation:rise 1.2s forwards}
 @keyframes rise{to{transform:translate(-50%,-90px);opacity:0}}
+.noanim *{transition:none!important;animation:none!important}
