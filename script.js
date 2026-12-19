@@ -1,4 +1,11 @@
 'use strict';
+/* HUNTER'S LEDGER: architecture
+   One global state object S (see defaultState) holds everything: player, quests, health, XP, inventory, hunts, journal, cards, settings.
+   Every system reads and writes S only; save() serialises it to localStorage and migrate() repairs old or partial saves.
+   Layout of this file, top to bottom:
+   dates and state > XP/levels > health > quests, resets, bonus > bad habits > shop > UI helpers and pages (V) > actions (ACT) and forms (FORM)
+   > Stage 2 gear, skills, achievements > Stage 3 hunting world > Stage 4 journal > Stage 5 combat > Stage 6 weekly prep > Stage 7 extra hunts
+   Rendering: render() rebuilds the active page from V[page](); clicks use data-a="action:id" routed to ACT; forms use data-f routed to FORM. */
 const SAVE_KEY='hunters-ledger',VERSION=1;
 const DIFF={'Very Easy':5,'Easy':10,'Medium':20,'Hard':35,'Very Hard':50};
 const BOSS_DMG={'Very Easy':10,'Easy':20,'Medium':40,'Hard':70,'Very Hard':100};
@@ -30,6 +37,7 @@ function defaultState(){return{version:VERSION,
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
  hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+let storageOK=true;try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){storageOK=false}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
 function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.mon={...base.mon,...d.mon};m.hunts=d.hunts||{};m.hunts.thorn={...base.hunt,...(m.hunts.thorn||d.hunt||{})};m.hunts.ember={...base.hunt,...(m.hunts.ember||{})};m.hunts.swamp={...base.hunt,...(m.hunts.swamp||{})};m.active=d.active||'thorn';m.hunt=m.hunts[m.active];m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});m.cards={...base.cards,...d.cards};m.player.everUnlocked=!!(d.player&&(d.player.everUnlocked||d.player.gameUnlocked));m.rewards.forEach(r=>{if(r.effect==='unlock')r.name='Hunting Licence: unlocks one hunt (spent when you win)'});return m}
@@ -83,7 +91,7 @@ function completeQuest(id){
 }
 function bossDefeated(){S.mats.wyrm_scale=(S.mats.wyrm_scale||0)+2;toast('Looted 2 Wyrm Scales');S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
  S.boss.maxHp=Math.round(S.boss.maxHp*1.5);S.boss.hp=S.boss.maxHp;toast('Boss defeated! +1 skill point','gold')}
-function uncomplete(id){const q=S.quests.find(x=>x.id===id);if(!q||q.category==='todo')return;} // intentionally no undo: prevents XP exploits
+// Quests deliberately cannot be un-completed: that would allow XP exploits.
 function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived&&!q.cheat);const done=qs.filter(isDone).length;return{done,total:qs.length}}
 
 /* ---------- resets & missed damage ---------- */
@@ -144,9 +152,8 @@ function logBad(id,amount){
 }
 const badToday=h=>S.badLog.filter(l=>l.habit===h.id&&l.day===dayKey(new Date())).reduce((a,l)=>a+l.amount,0);
 function badStreak(h){let n=0;const d=new Date();while(n<365){const k=dayKey(d);if(k<h.createdKey)break;const t=S.badLog.filter(l=>l.habit===h.id&&l.day===k).reduce((a,l)=>a+l.amount,0);if(t>h.limit)break;n++;d.setDate(d.getDate()-1)}return n}
-function claimBadReward(h){const s=badStreak(h);
- for(const [d,xp] of [[3,15],[7,40],[30,150]]){const key=`${h.id}|${d}|${Math.floor(s/d)}`;
-  if(s>=d&&!(h.rewarded||[]).includes(d+'|'+h.id+'|'+h.createdKey+'|'+Math.floor((s-d)/d*0))&&!(h.rewarded||[]).includes(d)){h.rewarded=[...(h.rewarded||[]),d];addXp(xp,`${d} days within target: ${h.name}`)}}}
+function claimBadReward(h){const s=badStreak(h);h.rewarded=h.rewarded||[];
+ for(const [d,xp] of [[3,15],[7,40],[30,150]])if(s>=d&&!h.rewarded.includes(d)){h.rewarded.push(d);addXp(xp,`${d} days within target: ${h.name}`)}}
 
 /* ---------- shop ---------- */
 function buy(id){
@@ -250,7 +257,7 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div><label>Penalties</label><select name="penalties"><option value="1" ${s.penalties?'selected':''}>Enabled</option><option value="0" ${!s.penalties?'selected':''}>Disabled</option></select></div>
  <button class="btn gold">Save settings</button></form></div>
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
- <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
+ <button class="btn ghost" data-a="reset:">Reset everything</button><p><small>Saves live in this browser only. Private or incognito windows erase them when closed, so export a JSON backup before you leave.</small></p></div>`},
 'Monster Journal'(){return journalView()},
 'Monster Hunts'(){const H=S.hunt;if(C)return combatView();
  if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is closed</h2><p>Buy a hunting licence for ${r.cost} XP. It opens the world for one hunt and is spent when you win, so you'll need to earn another. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
@@ -311,7 +318,7 @@ const ACT={
  craft:id=>{const r=RECIPES[id];if(S.inv.includes(id)||(S.mats[r.mat]||0)<r.n){toast('Missing materials','bad');return}S.mats[r.mat]-=r.n;S.inv.push(id);toast('Crafted '+ITEMS[id].name);save();render()},
  skill:id=>{const k=SKILLS[id];if(S.player.skillPoints<1||sk(id)>=k.max){toast('Cannot upgrade','bad');return}S.player.skillPoints--;S.skills[id]=sk(id)+1;save();render()},
  respec:()=>{const c=100;if(spendable()<c){toast('Respec costs 100 spendable XP','bad');return}const n=Object.values(S.skills).reduce((a,b)=>a+b,0);if(!n)return;S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
- export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
+ export:()=>{S.lastExport=Date.now();save();updateBanner();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
  reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=migrate(defaultState());setActive(S.active);tick();render()}}
 };
 const FORM={
@@ -324,7 +331,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';S.settings.anim=f.anim==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);const old=snapUI();$('#view').innerHTML=V[page]();animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
+function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));setActive(S.active);save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -668,6 +675,10 @@ HUNTS.swamp.mon.int[0].tag='tail';HUNTS.swamp.mon.int[1].tag='head';HUNTS.swamp.
 const deckSize=()=>Object.entries(S.cards).reduce((a,[id,n])=>a+Math.min(n,S.deckCfg[id]??n),0);
 const deckPanel=()=>`<div class="panel"><h2>Deck (${deckSize()} cards, minimum 8)</h2>${Object.entries(S.cards).filter(([,n])=>n>0).map(([id,n])=>{const cd=CARDS[id],k=Math.min(n,S.deckCfg[id]??n);return`<div class="row"><div class="g"><strong>${cd.n}</strong> <span class="tag">${cd.t} · cost ${cd.c}</span><small>${cd.txt}</small></div><button class="btn sm ghost" data-a="deckdn:${id}">−</button><span>${k}/${n}</span><button class="btn sm ghost" data-a="deckup:${id}">+</button></div>`}).join('')}</div>`;
 {const _hp=V['Hunt Prep'];V['Hunt Prep']=()=>_hp()+deckPanel()}
+function updateBanner(){const b=$('#banner');if(!b)return;let t='';
+ if(!storageOK)t='Your browser is blocking saving, so progress will be lost when you close this tab. Use Settings → Export JSON often, or open the app from a local server (see README).';
+ else if(S.player.lifetimeXp>0&&(!S.lastExport||Date.now()-S.lastExport>6048e5))t='No backup in the last 7 days. Private or incognito windows delete your save when closed. Settings → Export JSON keeps it safe.';
+ b.textContent=t;b.style.display=t?'block':'none'}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);
