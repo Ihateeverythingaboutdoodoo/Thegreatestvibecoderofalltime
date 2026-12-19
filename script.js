@@ -64,9 +64,10 @@ function heal(n){S.player.hp=Math.min(maxHp(),S.player.hp+n)}
 
 /* ---------- quests ---------- */
 const periodState=q=>{const k=periodKey(q.category);return q.progressKey===k?q.progress:0};
-function isDone(q){return q.category==='todo'?q.completed:periodState(q)>=q.target}
+function isDone(q){if(q.cheat)return false;return q.category==='todo'?q.completed:periodState(q)>=q.target}
 function completeQuest(id){
  const q=S.quests.find(x=>x.id===id);if(!q||isDone(q))return;
+ if(q.cheat){S.completions.push({key:q.id+'|'+Date.now()+'|'+Math.random(),id:q.id,name:q.name,cat:q.category,tag:'',day:dayKey(new Date()),t:Date.now()});addXp(q.xp,q.name);S.boss.hp=Math.max(0,S.boss.hp-BOSS_DMG[q.difficulty]);if(S.boss.hp===0)bossDefeated();checkBonus();updateStreak();save();render();return}
  const k=periodKey(q.category);if(q.progressKey!==k){q.progressKey=k;q.progress=0}
  q.progress++;
  if(q.progress<q.target){toast(`${q.name}: ${q.progress}/${q.target}`);save();render();return}
@@ -83,7 +84,7 @@ function completeQuest(id){
 function bossDefeated(){S.mats.wyrm_scale=(S.mats.wyrm_scale||0)+2;toast('Looted 2 Wyrm Scales');S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
  S.boss.maxHp=Math.round(S.boss.maxHp*1.5);S.boss.hp=S.boss.maxHp;toast('Boss defeated! +1 skill point','gold')}
 function uncomplete(id){const q=S.quests.find(x=>x.id===id);if(!q||q.category==='todo')return;} // intentionally no undo: prevents XP exploits
-function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived);const done=qs.filter(isDone).length;return{done,total:qs.length}}
+function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived&&!q.cheat);const done=qs.filter(isDone).length;return{done,total:qs.length}}
 
 /* ---------- resets & missed damage ---------- */
 function tick(){
@@ -283,7 +284,7 @@ Equipment(){const eq=Object.values(S.equip);
 Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
- return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
+ return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp.toLocaleString()} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
  <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="editq:${q.id}">Edit</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
 
 const ACT={
@@ -315,7 +316,7 @@ const ACT={
 };
 const FORM={
  quest:f=>{if(f.id)return editQuest(f);const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
-  target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0),progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false,tag:f.tag||''});save();render()},
+  target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0),progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false,tag:f.tag||''});applyCheat(S.quests[S.quests.length-1]);save();render()},
  bad:f=>{S.bad.push({id:uid(),name:f.name.trim(),goal:f.goal,limit:Number(f.limit)||0,unit:f.unit,hp:Number(f.hp)||0,createdKey:dayKey(new Date()),rewarded:[]});save();render()},
  badlog:f=>logBad(f.id,f.amount),
  reward:f=>{S.rewards.push({id:uid(),name:f.name.trim(),cost:Number(f.cost),type:'real',custom:true});save();render()},
@@ -509,7 +510,7 @@ function editQuest(f){const q=S.quests.find(x=>x.id===f.id);if(!q){editId=null;r
  q.name=f.name.trim()||q.name;q.desc=f.desc;q.tag=f.tag||'';q.difficulty=f.difficulty;q.icon=f.icon;q.due=f.due;
  q.xp=Number(f.xp)>0?Number(f.xp):DIFF[f.difficulty];q.target=cat==='todo'?1:Math.max(1,Number(f.target)||1);
  q.missHp=f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0);
- editId=null;toast('Quest updated');save();render()}
+ applyCheat(q);editId=null;toast('Quest updated');save();render()}
 function fillEdit(){if(!editId||page!=='Quests')return;const q=S.quests.find(x=>x.id===editId),f=$('form[data-f=quest]');if(!q||!f||!f.elements)return;
  ['name','desc','category','difficulty','icon','due','tag'].forEach(k=>{if(f.elements[k])f.elements[k].value=q[k]||''});
  f.elements.xp.value=q.xp;f.elements.target.value=q.target;f.elements.missHp.value=q.missHp;
@@ -667,6 +668,8 @@ HUNTS.swamp.mon.int[0].tag='tail';HUNTS.swamp.mon.int[1].tag='head';HUNTS.swamp.
 const deckSize=()=>Object.entries(S.cards).reduce((a,[id,n])=>a+Math.min(n,S.deckCfg[id]??n),0);
 const deckPanel=()=>`<div class="panel"><h2>Deck (${deckSize()} cards, minimum 8)</h2>${Object.entries(S.cards).filter(([,n])=>n>0).map(([id,n])=>{const cd=CARDS[id],k=Math.min(n,S.deckCfg[id]??n);return`<div class="row"><div class="g"><strong>${cd.n}</strong> <span class="tag">${cd.t} · cost ${cd.c}</span><small>${cd.txt}</small></div><button class="btn sm ghost" data-a="deckdn:${id}">−</button><span>${k}/${n}</span><button class="btn sm ghost" data-a="deckup:${id}">+</button></div>`}).join('')}</div>`;
 {const _hp=V['Hunt Prep'];V['Hunt Prep']=()=>_hp()+deckPanel()}
+const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
+function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);
 tick();render();
 setInterval(()=>{const t=S.lastTick;tick();if(S.lastTick!==t)render()},60000);
