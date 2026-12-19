@@ -184,11 +184,11 @@ Dashboard(){
  const L=levelInfo(),p=S.player,b=curBonus(),[ba,bt]=b.test(),open=S.quests.filter(q=>q.category==='todo'&&!q.completed);
  return`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1>${esc(p.name)}, Level ${L.level}</h1><button class="btn gold" data-a="quickadd:">+ Quick add quest</button></div>
  <div class="grid"><div class="panel"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div style="font-size:3.2rem">🧙</div><div><small>Rank: ${rank()}</small><br><small>Weapon: ${esc((ITEMS[S.equip.weapon]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.armour]||{}).name||'none')}</small></div></div>
-  <div>XP ${L.cur}/${L.next} <small>· lifetime ${p.lifetimeXp} · spendable ${spendable()}</small></div>${bar('xp',L.cur/L.next)}
+  <div>XP ${L.cur.toLocaleString()}/${L.next.toLocaleString()} <small>· ${(L.next-L.cur).toLocaleString()} to next level</small></div><div><small>Lifetime ${p.lifetimeXp.toLocaleString()} · spendable ${spendable().toLocaleString()}</small></div>${bar('xp',L.cur/L.next)}
   <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured (−20% XP)</span>':''}</div>${bar('hp',p.hp/maxHp())}
   <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
   <div>Quests completed: ${S.completions.length}</div>
-  ${S.effects.map(e=>`<span class="tag">${e.kind==='rested'?'Rested (+10% XP)':'XP boost'} until ${new Date(e.until).toLocaleString()}</span>`).join('')}</div>
+  <div style="margin-top:6px"><small>Status:</small> ${statusTags()}</div></div>
  <div class="panel"><h2>Daily bonus</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${S.bonus.claimed?'Claimed':'Reward'}: ${b.xp} XP</small></div></div>
  <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
  <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
@@ -196,9 +196,9 @@ Dashboard(){
  <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>
  <div class="grid"><div class="panel"><h2>Recent completions</h2>${S.completions.slice(-5).reverse().map(c=>`<div class="row"><div class="g">${esc(c.name)}<small>${c.cat} · ${c.day}</small></div></div>`).join('')||'<small>Nothing completed yet.</small>'}</div>
  <div class="panel"><h2>Bad habits</h2>${S.bad.map(h=>`<div class="row"><div class="g">${esc(h.name)}<small>${badToday(h)}/${h.limit} today · ${badStreak(h)} days within target</small></div></div>`).join('')||'<small>None tracked.</small>'}</div>
- <div class="panel"><h2>Rewards you can afford</h2>${S.rewards.filter(r=>r.cost<=spendable()&&!(r.effect==='unlock'&&p.gameUnlocked)).slice(0,4).map(r=>`<div class="row"><div class="g">${esc(r.name)}<small>${r.cost} XP</small></div></div>`).join('')||'<small>Keep earning XP. Spendable: '+spendable()+'.</small>'}</div>
+ <div class="panel"><h2>Rewards</h2>${S.rewards.filter(r=>!(r.effect==='unlock'&&p.gameUnlocked)).sort((a,b)=>a.cost-b.cost).slice(0,4).map(r=>`<div class="row"><div class="g">${esc(r.name)}<small>${r.cost.toLocaleString()} XP${r.cost>spendable()?' · need '+(r.cost-spendable()).toLocaleString()+' more':''}</small></div><button class="btn sm gold" data-a="buy:${r.id}" ${r.cost>spendable()?'disabled':''}>Buy</button></div>`).join('')}</div>
  <div class="panel"><h2>Recent achievements</h2>${Object.entries(S.ach).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id])=>{const a=ACH.find(x=>x.id===id);return a?`<div class="row"><div style="font-size:1.4rem">${a.icon}</div><div class="g">${a.name}<small>${a.desc}</small></div></div>`:''}).join('')||'<small>None yet.</small>'}</div>
- <div class="panel"><h2>Monster hunts</h2>${!p.gameUnlocked?'<small>Locked. Unlock in the reward shop.</small>':S.hunt.done?`<div>Contract complete. Hunt wins: ${S.mon.thornmaw.wins}.</div>`:S.hunt.started?`<div>Investigating: ${S.hunt.clues.length}/${CLUES.length} clues.</div>`:'<div>Speak to Edda in the village.</div>'}<div>Preparation: ${S.prep?'rating '+S.prep.grade+' · see Hunt Prep':'first report arrives next week'}</div></div></div>`},
+ ${huntsPanel()}${prepPanel()}</div>`},
 Quests(){
  const sec=(cat,label)=>`<div class="panel"><h2>${label}</h2>${S.quests.filter(q=>q.category===cat&&!q.archived&&!(cat==='todo'&&q.completed)).map(questRow).join('')||'<small>None yet.</small>'}</div>`;
  return`<h1>Quests</h1><div class="panel"><h2>New quest</h2><form data-f="quest">
@@ -679,6 +679,20 @@ function updateBanner(){const b=$('#banner');if(!b)return;let t='';
  if(!storageOK)t='Your browser is blocking saving, so progress will be lost when you close this tab. Use Settings → Export JSON often, or open the app from a local server (see README).';
  else if(S.player.lifetimeXp>0&&(!S.lastExport||Date.now()-S.lastExport>6048e5))t='No backup in the last 7 days. Private or incognito windows delete your save when closed. Settings → Export JSON keeps it safe.';
  b.textContent=t;b.style.display=t?'block':'none'}
+function statusTags(){const p=S.player,t=[];
+ if(p.injuredUntil)t.push('Injured (−20% XP)');
+ S.effects.forEach(e=>t.push(`${e.kind==='rested'?'Rested (+10% XP)':'XP boost (+25%)'} until ${new Date(e.until).toLocaleString()}`));
+ S.debuffs.forEach(d=>t.push(DEBTXT[d]||d));
+ return t.length?t.map(x=>`<span class="tag">${esc(x)}</span>`).join(' '):'<small>none</small>'}
+function huntsPanel(){const lic=S.rewards.find(r=>r.effect==='unlock');
+ const rows=Object.entries(HUNTS).map(([k,h])=>{const hs=S.hunts[k],wins=S.mon[h.mon.id].wins;
+  const st=!unlocked(k)?'locked: defeat the '+HUNTS[Object.keys(HUNTS).find(x=>HUNTS[x].mon.id===h.req)].mon.name+' first':hs.done?`investigated · ${wins} win${wins===1?'':'s'}`:hs.started?`investigating ${hs.clues.length}/${h.clues.length} clues`:'contract waiting: '+h.giver;
+  return`<div class="row"><div class="g"><strong>${esc(h.title)}</strong><small>${esc(h.mon.name)} · ${st}</small></div></div>`}).join('');
+ return`<div class="panel"><h2>Upcoming monster hunts</h2>${rows}<div>${S.player.gameUnlocked?'Hunting licence active.':'No licence: '+(lic?lic.cost.toLocaleString():500)+' XP in the reward shop.'}</div><p><button class="btn sm" data-p="Monster Hunts">Open hunts</button></p></div>`}
+function prepPanel(){const w=weekStats(weekKey(new Date(),S.settings.weekStart)),h=S.hs;
+ return`<div class="panel"><h2>Hunting preparation</h2><div>${S.prep?`Last report: grade <strong>${S.prep.grade}</strong> (${S.prep.score}/100)`:'First report arrives when the next week begins.'}</div>
+ <div>Stamina potions ${h.stam} · Scrolls ${h.scroll} · Gear tune-up ${h.gear?'ready':'none'}</div><div>Debuffs: ${S.debuffs.length?S.debuffs.join(', '):'none'}</div>
+ <small>This week: exercise ${w.good.exercise}, reading ${w.good.reading}, organisation ${w.good.organise}, sleep ${w.good.sleep}. Tag quests with a habit type to count.</small><p><button class="btn sm" data-p="Hunt Prep">Open preparation</button></p></div>`}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);
