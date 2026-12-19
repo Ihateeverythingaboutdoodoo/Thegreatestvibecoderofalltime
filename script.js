@@ -6,7 +6,7 @@
    dates and state > XP/levels > health > quests, resets, bonus > bad habits > shop > UI helpers and pages (V) > actions (ACT) and forms (FORM)
    > Stage 2 gear, skills, achievements > Stage 3 hunting world > Stage 4 journal > Stage 5 combat > Stage 6 weekly prep > Stage 7 extra hunts
    Rendering: render() rebuilds the active page from V[page](); clicks use data-a="action:id" routed to ACT; forms use data-f routed to FORM. */
-const SAVE_KEY='hunters-ledger',VERSION=1;let lastDone=null;
+const SAVE_KEY='hunters-ledger',VERSION=1;let lastDone=null,bonusFlash=false,editBad=null;
 const DIFF={'Very Easy':5,'Easy':10,'Medium':20,'Hard':35,'Very Hard':50};
 const BOSS_DMG={'Very Easy':10,'Easy':20,'Medium':40,'Hard':70,'Very Hard':100};
 const $=(s,r=document)=>r.querySelector(s);
@@ -23,7 +23,7 @@ const periodKey=(cat,d=new Date())=>cat==='daily'?dayKey(d):cat==='weekly'?weekK
 /* ---------- shared data model ---------- */
 function defaultState(){return{version:VERSION,
  player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null,lastRest:null},
- settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:2,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2,sound:true,anim:true},
+ settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:2,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2,sound:true,anim:true,bonusS:15,bonusM:30,bonusL:50,bonusAll:50},
  quests:[],completions:[],damageLog:[],bad:[],badLog:[],
  rewards:[
   {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},
@@ -36,7 +36,7 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let storageOK=true;try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){storageOK=false}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return migrate(defaultState())}}
@@ -56,7 +56,7 @@ function addXp(n,why){
  if(after>before){beep(880,.3);const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
   const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`+(after>before?` · +${after-before} skill point${after-before>1?'s':''}`:'')+levelUnlocks(before,after);document.body.append(o);setTimeout(()=>o.remove(),1800);}
 }
-const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp');
+const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp')+10*sk('vit');
 function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.until>n)}
 
 /* ---------- health ---------- */
@@ -82,7 +82,7 @@ function completeQuest(id){
  if(q.category==='todo')q.completed=true;
  const ck=`${q.id}|${k}`; // one XP award per quest per period
  if(S.completions.some(c=>c.key===ck||(q.category!=='todo'&&c.pk===k&&c.cat===q.category&&c.name===q.name))){toast('XP for this quest was already earned this period')}else{
-  S.completions.push({key:ck,pk:k,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',day:dayKey(new Date()),t:Date.now()});
+  S.completions.push({key:ck,pk:k,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',diff:q.difficulty,late:!!(q.due&&q.due<dayKey(new Date())),day:dayKey(new Date()),t:Date.now()});
   addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
   const bd=Math.round((BOSS_DMG[q.difficulty]||20));S.boss.hp=Math.max(0,S.boss.hp-bd);
   if(S.boss.hp===0)bossDefeated();
@@ -129,31 +129,52 @@ function updateStreak(){
 }
 
 /* ---------- daily bonus ---------- */
+const bx=k=>S.settings['bonus'+k];
+const hashStr=t=>[...t].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+const dailyAllDone=()=>{const c=counts('daily');return c.total>0&&c.done===c.total};
+const todayC=()=>S.completions.filter(c=>c.day===dayKey(new Date()));
 const BONUSES=[
- {id:'all',text:'Complete all daily quests',xp:50,test:()=>{const c=counts('daily');return[c.done,Math.max(c.total,1)]}},
- {id:'three',text:'Complete three quests today',xp:30,test:()=>[Math.min(3,todayCount()),3]},
- {id:'hard',text:'Complete a Hard or Very Hard quest',xp:30,test:()=>[todayDone(q=>DIFF[q.difficulty]>=35)?1:0,1]},
- {id:'todo',text:'Finish a to-do quest',xp:15,test:()=>[todayDone(q=>q.category==='todo')?1:0,1]}];
-const todayCount=()=>S.completions.filter(c=>c.day===dayKey(new Date())).length;
-const todayDone=f=>S.completions.some(c=>c.day===dayKey(new Date())&&f(S.quests.find(q=>q.id===c.id)||{}));
-function newBonus(today){S.bonus.day=today;S.bonus.id=BONUSES[Math.floor(Math.random()*BONUSES.length)].id;S.bonus.claimed=false}
+ {id:'all',tier:'L',text:'Complete all daily quests',need:()=>counts('daily').total>0,test:()=>{const c=counts('daily');return[c.done,Math.max(c.total,1)]}},
+ {id:'three',tier:'M',text:'Complete three quests before midday',need:()=>true,test:()=>[Math.min(3,todayC().filter(c=>new Date(c.t).getHours()<12).length),3]},
+ {id:'ex',tier:'M',text:'Complete an exercise-related quest',need:()=>S.quests.some(q=>q.tag==='exercise'&&q.category!=='todo'),test:()=>[todayC().some(c=>c.tag==='exercise')?1:0,1]},
+ {id:'late',tier:'M',text:'Finish a postponed task',need:()=>S.quests.some(q=>q.category==='todo'&&!q.completed&&q.due&&q.due<dayKey(new Date())),test:()=>[todayC().some(c=>c.late)?1:0,1]},
+ {id:'hard',tier:'M',text:'Complete a Hard or Very Hard quest',need:()=>true,test:()=>[todayC().some(c=>c.diff==='Hard'||c.diff==='Very Hard')?1:0,1]},
+ {id:'todo',tier:'S',text:'Finish a to-do quest',need:()=>true,test:()=>[todayC().some(c=>c.cat==='todo')?1:0,1]},
+ {id:'sp4',tier:'X',special:1,text:'Special: complete four quests today',need:()=>true,test:()=>[Math.min(4,todayC().length),4]}];
+function giveSpecial(day){const k=hashStr(day)%5;
+ if(k===0){S.hs.stam++;return'Stamina potion'}if(k===1){S.hs.scroll++;return'Investigation scroll'}
+ if(k===2){S.cons[60]=(S.cons[60]||0)+1;return'Greater Healing Potion'}if(k===3){S.hs.gear++;return'Equipment maintenance'}
+ const c=['riposte','cleave','purge'][hashStr(day+'c')%3];S.cards[c]=(S.cards[c]||0)+1;return'Card: '+CARDS[c].n}
+function newBonus(today){const ok=BONUSES.filter(b=>b.need()),sp=ok.filter(b=>b.special),pool=sp.length&&hashStr(today)%5===0?sp:ok.filter(b=>!b.special);
+ S.bonus.day=today;S.bonus.id=pool[hashStr(today+'b')%pool.length].id;S.bonus.claimed=false;S.bonus.allClaimed=false}
 const curBonus=()=>BONUSES.find(b=>b.id===S.bonus.id)||BONUSES[0];
-function checkBonus(){const b=curBonus(),[a,t]=b.test();if(a>=t&&!S.bonus.claimed){S.bonus.claimed=true;S.bonus.history.push({day:S.bonus.day,text:b.text,xp:b.xp});addXp(b.xp,`Bonus: ${b.text}`)}}
+const bonusReward=b=>b.special?'a rare item':`${bx(b.tier).toLocaleString()} XP`;
+function checkBonus(){const b=curBonus(),[a,t]=b.test();
+ if(a>=t&&!S.bonus.claimed){S.bonus.claimed=true;let r;if(b.special){r=giveSpecial(S.bonus.day);toast('Special bonus reward: '+r)}else{r=bx(b.tier)+' XP';addXp(bx(b.tier),'Bonus: '+b.text)}
+  S.bonus.history.push({day:S.bonus.day,text:b.text,reward:r});bonusFlash=true;floatTxt('Bonus complete!','dmg')}
+ if(dailyAllDone()&&!S.bonus.allClaimed){S.bonus.allClaimed=true;addXp(S.settings.bonusAll,'All daily quests complete');bonusFlash=true}}
 
 /* ---------- bad habits ---------- */
-function logBad(id,amount){
- const h=S.bad.find(x=>x.id===id);if(!h)return;amount=Number(amount)||1;
- const entry={id:uid(),habit:id,amount,t:Date.now(),day:dayKey(new Date())};S.badLog.push(entry);
- const total=badToday(h);
- // penalty only when crossing the limit, once per day per habit; never on a single occurrence under target
- if(total>h.limit)damage(h.hp,`Over limit: ${h.name}`,`bad|${h.id}|${entry.day}`);
- else toast(`Logged ${h.name} (${total}/${h.limit} today)`);
- save();render();
-}
-const badToday=h=>S.badLog.filter(l=>l.habit===h.id&&l.day===dayKey(new Date())).reduce((a,l)=>a+l.amount,0);
-function badStreak(h){let n=0;const d=new Date();while(n<365){const k=dayKey(d);if(k<h.createdKey)break;const t=S.badLog.filter(l=>l.habit===h.id&&l.day===k).reduce((a,l)=>a+l.amount,0);if(t>h.limit)break;n++;d.setDate(d.getDate()-1)}return n}
+function logBad(id,amount){const h=S.bad.find(x=>x.id===id);if(!h)return;amount=Math.max(1,Number(amount)||1);
+ const day=dayKey(new Date());S.badLog.push({id:uid(),habit:id,amount,t:Date.now(),day});
+ const total=badTotal(h),pk=badPK(h,day);
+ if(total>h.limit){damage(h.hp,`Over limit: ${h.name}`,`bad|${h.id}|${pk}`);
+  S.badFx=S.badFx||{};const fk=h.id+'|'+pk;if(h.effect&&S.settings.penalties&&!S.badFx[fk]){S.badFx[fk]=1;addDebuff(h.effect);toast(DEBTXT[h.effect],'bad')}}
+ else toast(`Logged ${h.name} (${total}/${h.limit} this ${h.period==='weekly'?'week':'day'})`);
+ save();render()}
+function addDebuff(d){S.debuffs=['exhausted','unfocused','weakened','wounded'].filter(x=>S.debuffs.includes(x)||x===d).slice(0,2)}
+const SEVHP={mild:2,moderate:4,severe:8};
+const hDay=d=>new Date(d+'T00:00');
+const badPK=(h,day)=>h.period==='weekly'?weekKey(hDay(day),S.settings.weekStart):day;
+const badTotalAt=(h,pk)=>S.badLog.filter(l=>l.habit===h.id&&badPK(h,l.day)===pk).reduce((a,l)=>a+l.amount,0);
+const badTotal=h=>badTotalAt(h,badPK(h,dayKey(new Date())));
+const badToday=badTotal;
+function badStreak(h,since){let n=0;const d=new Date(),step=h.period==='weekly'?7:1,floor=badPK(h,since||h.createdKey);
+ while(n<400){const pk=badPK(h,dayKey(d));if(pk<floor)break;if(badTotalAt(h,pk)>h.limit)break;n++;d.setDate(d.getDate()-step)}return n}
 function claimBadReward(h){const s=badStreak(h);h.rewarded=h.rewarded||[];
- for(const [d,xp] of [[3,15],[7,40],[30,150]])if(s>=d&&!h.rewarded.includes(d)){h.rewarded.push(d);addXp(xp,`${d} days within target: ${h.name}`)}}
+ const T=h.period==='weekly'?[[2,15],[4,40],[12,150]]:[[3,15],[7,40],[30,150]];
+ T.forEach(([d,xp],i)=>{if(s>=d&&!h.rewarded.includes(d)){h.rewarded.push(d);addXp(xp,`${d} ${h.period==='weekly'?'weeks':'days'} within target: ${h.name}`);
+  if(i===2){S.cons[60]=(S.cons[60]||0)+1;S.hs.scroll++;toast('Special reward: Greater Healing Potion and an Investigation scroll')}}})}
 
 /* ---------- shop ---------- */
 function buy(id){
@@ -182,20 +203,20 @@ document.addEventListener('submit',e=>{e.preventDefault();FORM[e.target.dataset.
 const V={
 Dashboard(){
  const L=levelInfo(),p=S.player,b=curBonus(),[ba,bt]=b.test(),open=S.quests.filter(q=>q.category==='todo'&&!q.completed);
- return`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1>${esc(p.name)}, Level ${L.level}</h1><button class="btn gold" data-a="quickadd:">+ Quick add quest</button></div>
- <div class="grid"><div class="panel"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div style="font-size:3.2rem">🧙</div><div><small>Rank: ${rank()}</small><br><small>Weapon: ${esc((ITEMS[S.equip.weapon]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.armour]||{}).name||'none')}</small></div></div>
+ return`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1>${esc(p.name)}${S.title?' '+esc(S.title):''}, Level ${L.level}</h1><button class="btn gold" data-a="quickadd:">+ Quick add quest</button></div>
+ <div class="grid"><div class="panel"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div style="font-size:3.2rem">${S.portrait||'🧙'}</div><div><small>Rank: ${rank()}</small><br><small>Weapon: ${esc((ITEMS[S.equip.main]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.chest]||{}).name||'none')}</small></div></div>
   <div>XP ${L.cur.toLocaleString()}/${L.next.toLocaleString()} <small>· ${(L.next-L.cur).toLocaleString()} to next level</small></div><div><small>Lifetime ${p.lifetimeXp.toLocaleString()} · spendable ${spendable().toLocaleString()}</small></div>${bar('xp',L.cur/L.next)}
   <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured (−20% XP)</span>':''}</div>${bar('hp',p.hp/maxHp())}
   <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
   <div>Quests completed: ${S.completions.length}</div>
   <div style="margin-top:6px"><small>Status:</small> ${statusTags()}</div></div>
- <div class="panel"><h2>Daily bonus</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${S.bonus.claimed?'Claimed':'Reward'}: ${b.xp} XP</small></div></div>
+ <div class="panel ${bonusFlash?'flash':''}"><h2>Daily bonus${b.special?' ★ special':''}</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${ba}/${bt} · ${S.bonus.claimed?'✔ Claimed':'Reward'}: ${bonusReward(b)}</small><br><small>Finish every daily quest for +${S.settings.bonusAll} XP ${S.bonus.allClaimed?'✔':''}</small>${S.bonus.history.slice(-3).reverse().map(h=>`<div><small>${h.day}: ${esc(h.text)} → ${esc(String(h.reward||h.xp+' XP'))}</small></div>`).join('')}</div></div>
  <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
  <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
  <div class="panel"><h2>To-do quests</h2>${open.map(q=>questRow(q)).join('')||'<small>No open to-dos. Add one in Quests.</small>'}</div></div>
  <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>
  <div class="grid"><div class="panel"><h2>Recent completions</h2>${S.completions.slice(-5).reverse().map(c=>`<div class="row"><div class="g">${esc(c.name)}<small>${c.cat} · ${c.day}</small></div></div>`).join('')||'<small>Nothing completed yet.</small>'}</div>
- <div class="panel"><h2>Bad habits</h2>${S.bad.map(h=>`<div class="row"><div class="g">${esc(h.name)}<small>${badToday(h)}/${h.limit} today · ${badStreak(h)} days within target</small></div></div>`).join('')||'<small>None tracked.</small>'}</div>
+ <div class="panel"><h2>Bad habits</h2>${S.bad.map(h=>`<div class="row"><div class="g">${esc(h.name)}<small>${badToday(h)}/${h.limit} ${h.period==='weekly'?'this week':'today'} · ${badStreak(h)} ${h.period==='weekly'?'weeks':'days'} within target</small></div></div>`).join('')||'<small>None tracked.</small>'}</div>
  <div class="panel"><h2>Rewards</h2>${S.rewards.filter(r=>!(r.effect==='unlock'&&p.gameUnlocked)).sort((a,b)=>a.cost-b.cost).slice(0,4).map(r=>`<div class="row"><div class="g">${esc(r.name)}<small>${r.cost.toLocaleString()} XP${r.cost>spendable()?' · need '+(r.cost-spendable()).toLocaleString()+' more':''}</small></div><button class="btn sm gold" data-a="buy:${r.id}" ${r.cost>spendable()?'disabled':''}>Buy</button></div>`).join('')}</div>
  <div class="panel"><h2>Recent achievements</h2>${Object.entries(S.ach).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id])=>{const a=ACH.find(x=>x.id===id);return a?`<div class="row"><div style="font-size:1.4rem">${a.icon}</div><div class="g">${a.name}<small>${a.desc}</small></div></div>`:''}).join('')||'<small>None yet.</small>'}</div>
  ${huntsPanel()}${prepPanel()}</div>`},
@@ -213,15 +234,7 @@ Quests(){
  <div><label>HP lost if missed</label><input name="missHp" type="number" min="0" placeholder="category default"></div>
  <button class="btn gold">Add quest</button></form></div>
  ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}${completedTodos()}<div class="panel"><small>Want the example quests from the brief?</small> <button class="btn sm" data-a="seed:">Add example quests</button> <small>(skips ones you already have)</small></div>`},
-'Bad Habits'(){
- return`<h1>Bad habits</h1><div class="panel"><h2>Track a habit to reduce</h2><form data-f="bad">
- <div><label>Name</label><input name="name" required></div><div><label>Goal</label><input name="goal" placeholder="Under 30 min a day"></div>
- <div><label>Daily limit</label><input name="limit" type="number" min="0" value="1"></div><div><label>Unit</label><input name="unit" value="times"></div>
- <div><label>HP penalty when over limit</label><input name="hp" type="number" min="0" value="3"></div>
- <button class="btn gold">Add habit</button></form></div>
- ${S.bad.map(h=>{const t=badToday(h);return`<div class="panel"><h2>${esc(h.name)}</h2><small>${esc(h.goal)}</small>
- <div>Today: ${t}/${h.limit} ${esc(h.unit)} · ${badStreak(h)} days within target</div>${bar(t>h.limit?'hp':'xp',h.limit?t/h.limit:1)}
- <form data-f="badlog" style="margin-top:8px"><input type="hidden" name="id" value="${h.id}"><div><label>Amount</label><input name="amount" type="number" min="1" value="1"></div><button class="btn">Log occurrence</button><button type="button" class="btn ghost" data-a="delbad:${h.id}">Delete</button></form></div>`}).join('')||'<div class="panel"><small>No habits tracked yet. One slip is not failure; improvement is the goal.</small></div>'}`},
+'Bad Habits'(){return badView()},
 'Boss Board'(){return`<h1>Boss board</h1><div class="panel"><h2>${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<div>${S.boss.hp} HP left of ${S.boss.maxHp}</div>
  <small>Each quest deals damage by difficulty: ${Object.entries(BOSS_DMG).map(([k,v])=>k+' '+v).join(', ')}.</small></div>
  <div class="panel"><h2>Defeated</h2>${S.boss.defeated.map(d=>`<div class="row"><div class="g">${esc(d.name)}<small>${new Date(d.t).toLocaleDateString()}</small></div></div>`).join('')||'<small>None yet.</small>'}</div>`},
@@ -252,6 +265,10 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div><label>HP healed per completed quest</label><input name="healPerQuest" type="number" min="0" value="${s.healPerQuest}"></div>
  <div><label>Penalty strength (0–2)</label><input name="penaltyScale" type="number" step="0.1" min="0" max="2" value="${s.penaltyScale}"></div>
  <div><label>Week starts on</label><select name="weekStart">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<option value="${i}" ${i===s.weekStart?'selected':''}>${d}</option>`).join('')}</select></div>
+ <div><label>Daily bonus reward: small (XP)</label><input name="bonusS" type="number" min="0" value="${s.bonusS}"></div>
+ <div><label>Daily bonus reward: medium (XP)</label><input name="bonusM" type="number" min="0" value="${s.bonusM}"></div>
+ <div><label>Daily bonus reward: large (XP)</label><input name="bonusL" type="number" min="0" value="${s.bonusL}"></div>
+ <div><label>All-dailies bonus (XP)</label><input name="bonusAll" type="number" min="0" value="${s.bonusAll}"></div>
  <div><label>Sound effects</label><select name="sound"><option value="1" ${s.sound?'selected':''}>On</option><option value="0" ${!s.sound?'selected':''}>Off</option></select></div>
  <div><label>Animations</label><select name="anim"><option value="1" ${s.anim?'selected':''}>On</option><option value="0" ${!s.anim?'selected':''}>Off</option></select></div>
  <div><label>Penalties</label><select name="penalties"><option value="1" ${s.penalties?'selected':''}>Enabled</option><option value="0" ${!s.penalties?'selected':''}>Disabled</option></select></div>
@@ -277,18 +294,13 @@ Health(){const p=S.player,rested=p.lastRest===dayKey(new Date());
  <small>Recovery: +${S.settings.healPerQuest} HP per completed quest, +${S.settings.regenPerDay} HP per day, potions and rest. Penalties are ${S.settings.penalties?'on':'off'} (change in Settings).</small></div>
  <div class="panel"><h2>Potions</h2>${pots.map(([a,n])=>`<div class="row"><div class="g">Healing potion (+${a} HP) ×${n}</div><button class="btn sm" data-a="usepot:${a}" ${p.hp>=maxHp()?'disabled':''}>Use</button></div>`).join('')||'<small>None. Buy some in the reward shop.</small>'}</div></div>
  <div class="panel"><h2>Damage history</h2>${S.damageLog.slice(0,30).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`},
-Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${s}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id]):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
- return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">🧙</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
+Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${SLOTLBL[s]}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id],id):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
+ return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">${S.portrait||'🧙'}</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
  <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills now shape your combat. See the Skill Tree.</div></div>
- <div class="panel"><h2>Equipped</h2>${['weapon','armour','accessory'].map(slot).join('')}</div></div>`},
-'Skill Tree'(){return`<h1>Skill tree</h1><div class="panel">Skill points: <strong>${S.player.skillPoints}</strong> (earned from levelling, achievements and bosses) <button class="btn sm ghost" data-a="respec:">Reset skills (100 XP)</button></div>
- <div class="grid">${Object.entries(SKILLS).map(([id,k])=>`<div class="panel"><h2>${k.icon} ${k.name}</h2><small>${k.desc}</small><div>Level ${sk(id)}/${k.max}</div>${bar('xp',sk(id)/k.max)}<button class="btn sm gold" data-a="skill:${id}" ${S.player.skillPoints<1||sk(id)>=k.max?'disabled':''}>Upgrade (1 point)</button></div>`).join('')}</div>`},
-Equipment(){const eq=Object.values(S.equip);
- const row=(id,btns)=>{const it=ITEMS[id];return`<div class="row"><div class="g"><strong>${esc(it.name)}</strong> <span class="tag">${it.rarity}</span><small>${it.slot} · lvl ${it.lvl} · ${itemStats(it)}</small></div>${btns}</div>`};
- return`<h1>Equipment</h1><div class="panel"><h2>Inventory</h2>${S.inv.map(id=>row(id,eq.includes(id)?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:`<button class="btn sm" data-a="equip:${id}">Equip</button>`)).join('')||'<small>Nothing owned yet. Buy gear below.</small>'}</div>
- <div class="panel"><h2>Shop (spendable XP: ${spendable()})</h2>${Object.keys(ITEMS).filter(id=>!RECIPES[id]&&!S.inv.includes(id)).map(id=>row(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
- <div class="panel"><h2>Crafting</h2><div>Materials: ${Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>k.replace('_',' ')+' ×'+n).join(', ')||'none yet'} <small>(from bosses and hunts)</small></div>${Object.entries(RECIPES).map(([id,r])=>row(id,S.inv.includes(id)?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${(S.mats[r.mat]||0)<r.n?'disabled':''}>${r.n} ${r.mat.replace('_',' ')}</button>`)).join('')}</div>`},
-Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
+ <div class="panel"><h2>Equipped</h2>${SLOTS.map(slot).join('')}</div></div>`},
+'Skill Tree'(){return skillView()},
+Equipment(){return equipView()},
+Achievements(){return achView()}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
  return`<div class="row ${done?'done':''} ${lastDone===q.id?'flash':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp.toLocaleString()} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
@@ -310,29 +322,40 @@ const ACT={
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
  editq:id=>{editId=id;render();scrollTo(0,0)},
  seed:()=>seedQuests(),
- canceledit:()=>{editId=null;render()},
+ title:i=>{S.title=S.titles[+i]||'';save();render()},
+ portrait:i=>{S.portrait=S.cosmetics[+i]||'🧙';save();render()},
+ canceledit:()=>{editId=null;editBad=null;render()},
+ editbad:id=>{editBad=id;render();scrollTo(0,0)},
  quickadd:()=>{page='Quests';editId=null;render();setTimeout(()=>{const i=document.querySelector('form[data-f=quest] input[name=name]');if(i&&i.focus)i.focus()},0)},
  buy:id=>buy(id),jsel:id=>{jsel=id;render()},jf:id=>{jf=id;render()},dlg:i=>pickChoice(+i),act:()=>interact(),
- equip:id=>{const it=ITEMS[id];if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}S.equip[it.slot]=id;clampHp();save();render()},
- unequip:id=>{delete S.equip[ITEMS[id].slot];clampHp();save();render()},
+ equip:id=>{const it=ITEMS[id];if(!it||!S.inv.includes(id))return;if(levelInfo().level<it.lvl){toast(`Requires level ${it.lvl}`,'bad');return}
+  for(const k in S.equip)if(S.equip[k]===id)delete S.equip[k];
+  const slot=it.slot==='ring'?(!S.equip.ring1?'ring1':!S.equip.ring2?'ring2':'ring1'):it.slot;S.equip[slot]=id;clampHp();save();render()},
+ unequip:id=>{for(const k in S.equip)if(S.equip[k]===id)delete S.equip[k];clampHp();save();render()},
+ upgrade:id=>{if(!S.inv.includes(id)||!ITEMS[id])return;const l=upg(id),c=(l+1)*60;if(l>=5||spendable()<c){toast('Cannot upgrade','bad');return}S.player.xpSpent+=c;S.upg[id]=l+1;clampHp();save();render()},
  buyitem:id=>{const it=ITEMS[id];if(S.inv.includes(id)||spendable()<it.cost){toast('Cannot buy','bad');return}S.player.xpSpent+=it.cost;S.inv.push(id);S.redemptions.unshift({t:Date.now(),name:it.name,cost:it.cost});toast('Bought '+it.name);save();render()},
  craft:id=>{const r=RECIPES[id];if(S.inv.includes(id)||(S.mats[r.mat]||0)<r.n){toast('Missing materials','bad');return}S.mats[r.mat]-=r.n;S.inv.push(id);toast('Crafted '+ITEMS[id].name);save();render()},
- skill:id=>{const k=SKILLS[id];if(S.player.skillPoints<1||sk(id)>=k.max){toast('Cannot upgrade','bad');return}S.player.skillPoints--;S.skills[id]=sk(id)+1;save();render()},
- respec:()=>{const c=100;if(spendable()<c){toast('Respec costs 100 spendable XP','bad');return}const n=Object.values(S.skills).reduce((a,b)=>a+b,0);if(!n)return;S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
+ skill:id=>{if(!SKILLS[id]||!canUp(id)){toast('Cannot upgrade yet','bad');return}S.player.skillPoints-=SKILLS[id].cost;S.skills[id]=sk(id)+1;clampHp();save();render()},
+ respec:()=>{const n=skillSpent(),c=respecCost();if(!n)return;if(spendable()<c){toast(`Respec costs ${c} spendable XP`,'bad');return}S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
+ build:name=>{const b=BUILDS[name];if(!b)return;let moved=true,n=0;while(moved){moved=false;for(const id of b.o){if(canUp(id)){S.player.skillPoints-=SKILLS[id].cost;S.skills[id]=sk(id)+1;n++;moved=true;break}}}toast(n?`${name} build: ${n} upgrade${n>1?'s':''}`:'No points to spend on that build');clampHp();save();render()},
  export:()=>{S.lastExport=Date.now();save();updateBanner();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`hunters-ledger-${dayKey(new Date())}.json`;a.click()},
  reset:()=>{if(confirm('Erase ALL data? This cannot be undone.')){localStorage.removeItem(SAVE_KEY);S=migrate(defaultState());setActive(S.active);tick();render()}}
 };
 const FORM={
  quest:f=>{if(f.id)return editQuest(f);const cat=f.category;S.quests.push({id:uid(),name:f.name.trim(),desc:f.desc,category:cat,difficulty:f.difficulty,xp:Number(f.xp)||DIFF[f.difficulty],
   target:cat==='todo'?1:Math.max(1,Number(f.target)||1),icon:f.icon,due:f.due,missHp:f.missHp===''?(cat==='todo'?0:S.settings['missHp'+({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[cat])]):Math.max(0,Number(f.missHp)||0),progress:0,progressKey:periodKey(cat),createdKey:periodKey(cat),completed:false,tag:f.tag||''});applyCheat(S.quests[S.quests.length-1]);save();render()},
- bad:f=>{S.bad.push({id:uid(),name:f.name.trim(),goal:f.goal,limit:Number(f.limit)||0,unit:f.unit,hp:Number(f.hp)||0,createdKey:dayKey(new Date()),rewarded:[]});save();render()},
+ bad:f=>{const sev=f.sev||'moderate',hpC=f.hp!=='',hp=hpC?Math.max(0,Number(f.hp)||0):SEVHP[sev];
+  if(f.id){const h=S.bad.find(x=>x.id===f.id);if(h){const nl=Math.max(0,Number(f.limit)||0);if(nl<h.limit)h.lowered=dayKey(new Date());
+   Object.assign(h,{name:f.name.trim()||h.name,desc:f.desc,goal:f.goal,period:f.period,limit:nl,unit:f.unit,sev,hp,hpCustom:hpC,effect:f.effect})}editBad=null;toast('Habit updated')}
+  else S.bad.push({id:uid(),name:f.name.trim(),desc:f.desc,goal:f.goal,period:f.period||'daily',limit:Math.max(0,Number(f.limit)||0),unit:f.unit,sev,hp,hpCustom:hpC,effect:f.effect,createdKey:dayKey(new Date()),rewarded:[]});
+  save();render()},
  badlog:f=>logBad(f.id,f.amount),
  reward:f=>{S.rewards.push({id:uid(),name:f.name.trim(),cost:Number(f.cost),type:'real',custom:true});save();render()},
  settings:f=>{S.player.name=f.name||'Hunter';S.settings.maxHp=Number(f.maxHp)||100;S.settings.regenPerDay=Number(f.regenPerDay)||0;
-  S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';S.settings.anim=f.anim==='1';
+  S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';['bonusS','bonusM','bonusL','bonusAll'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.settings.anim=f.anim==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
+function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;bonusFlash=false;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));setActive(S.active);save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -345,15 +368,22 @@ const ITEMS={
  thorn_cuirass:{name:'Thornmaw Cuirass',slot:'armour',rarity:'Rare',lvl:3,hp:35,xp:2,cost:0},
  thorn_spear:{name:'Thorn Spear',slot:'weapon',rarity:'Rare',lvl:3,hp:5,xp:6,cost:0}};
 const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6},thorn_cuirass:{mat:'thorn_scale',n:4},thorn_spear:{mat:'thorn_scale',n:3}};
-const SKILLS={str:{name:'Breaker',icon:'🔨',max:3,desc:'Every attack adds +4 per level to the part-break meter of the part you target, so tails and heads snap sooner.'},
- int:{name:'Analyst',icon:'📖',max:2,desc:'Draw +1 card at the start of every turn, per level.'},
- dis:{name:'Focus',icon:'🧘',max:3,desc:'Unspent energy carries over: keep up to 1 per level into your next turn.'},
- end:{name:'Bulwark',icon:'🛡',max:3,desc:'Keep 25% per level of your unused block at the start of your next turn.'},
- trk:{name:'Keen Eye',icon:'👁',max:2,desc:'Level 1: read monster moves after researching a third of the clues. Level 2: reveal the weak part after half.'},
- ls:{name:'Last Stand',icon:'🔥',max:1,desc:'Below 30% HP you gain +2 energy each turn.'}};
+const SKILLS={
+ str:{b:'Strength',name:'Breaker',icon:'🔨',max:3,cost:1,minLvl:1,desc:'Attacks add +4 per level to the break meter of the targeted part.'},
+ hh:{b:'Strength',name:'Heavy Hands',icon:'💪',max:3,cost:1,minLvl:3,req:['str'],desc:'Cards costing 2 or more deal +3 damage per level.'},
+ crit:{b:'Strength',name:'Critical Eye',icon:'🎯',max:3,cost:2,minLvl:6,req:['hh'],desc:'10% chance per level for attacks to crit for ×1.5 damage.'},
+ int:{b:'Intelligence',name:'Analyst',icon:'📖',max:2,cost:1,minLvl:1,desc:'Draw +1 card per level at the start of every turn.'},
+ tac:{b:'Intelligence',name:'Tactician',icon:'♟',max:1,cost:2,minLvl:3,req:['int'],desc:'The first card you play each turn costs 1 less.'},
+ trk:{b:'Intelligence',name:'Keen Eye',icon:'👁',max:2,cost:1,minLvl:3,req:['int'],desc:'Level 1: read monster moves after researching a third of the clues. Level 2: reveal the weak part after half.'},
+ dis:{b:'Discipline',name:'Focus',icon:'🧘',max:3,cost:1,minLvl:1,desc:'Keep up to 1 unspent energy per level for your next turn.'},
+ res:{b:'Discipline',name:'Resolve',icon:'🛡',max:2,cost:1,minLvl:3,req:['dis'],desc:'Ignore 1 weekly debuff per level at the start of a hunt.'},
+ prov:{b:'Discipline',name:'Provisions',icon:'🎒',max:2,cost:2,minLvl:6,req:['res'],desc:'Your weekly hunting package includes +1 stamina potion per level.'},
+ end:{b:'Endurance',name:'Bulwark',icon:'🧱',max:3,cost:1,minLvl:1,desc:'Keep 25% per level of your unused block into your next turn.'},
+ vit:{b:'Endurance',name:'Vitality',icon:'❤',max:3,cost:1,minLvl:3,req:['end'],desc:'+10 maximum HP per level.'},
+ hard:{b:'Endurance',name:'Hardened',icon:'⛰',max:2,cost:2,minLvl:6,req:['vit'],desc:'Reduce every monster hit by 1 per level.'},
+ ls:{b:'Endurance',name:'Last Stand',icon:'🔥',max:1,cost:2,minLvl:6,req:['end'],desc:'Below 30% HP you gain +2 energy each turn.'}};
 const sk=id=>S.skills[id]||0;
-const bonus=stat=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[stat]||0),0);
-const itemStats=it=>[it.hp?`+${it.hp} HP`:'',it.xp?`+${it.xp}% XP`:'',it.atk?`+${it.atk} card damage`:'',it.def?`+${it.def} block each turn`:''].filter(Boolean).join(', ')||'no bonus';
+const bonus=k=>gear(k);
 function clampHp(){S.player.hp=Math.min(S.player.hp,maxHp())}
 const nQ=()=>S.completions.length;
 const ACH=[
@@ -378,7 +408,13 @@ const ACH=[
  {id:'allclues',icon:'👣',name:'Every Clue',desc:'Discover every clue in an investigation',xp:50,p:()=>[S.hunt.clues.length,CLUES.length]},
  {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
  {id:'bad7',icon:'🌱',name:'Steady Will',desc:'7 days within a bad-habit target',xp:80,p:()=>[Math.max(0,...S.bad.map(badStreak)),7]}];
-function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints++;addXp(a.xp,`Achievement: ${a.name}`);ch=true}});if(ch)save()}
+function awardAch(a){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints+=a.sp;
+ if(a.title&&!S.titles.includes(a.title)){S.titles.push(a.title);if(!S.title)S.title=a.title}
+ if(a.cos&&!S.cosmetics.includes(a.cos))S.cosmetics.push(a.cos);
+ if(a.card)S.cards[a.card]=(S.cards[a.card]||0)+1;
+ if(a.item&&!S.inv.includes(a.item))S.inv.push(a.item);
+ addXp(a.xp,`Achievement: ${a.name}`)}
+function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){awardAch(a);ch=true}});if(ch)save()}
 /* ---------- Stage 3: monster hunting ---------- */
 const keys={},cl=(v,a,b)=>Math.max(a,Math.min(b,v));let raf=0,near=null,dc=[];
 let NPCS={edda:{n:'Edda',x:210,y:130,c:'#d4a84b',node:()=>eddaNode()},bram:{n:'Bram',x:140,y:290,c:'#5b9bd5',node:()=>bramNode()}};
@@ -477,25 +513,25 @@ const CARDS={strike:{n:'Strike',t:'Attack',c:1,d:6,txt:'Deal 6 damage.'},heavy:{
 const INT=[{k:'Claw swipe',d:11,txt:'Preparing a claw swipe (11 damage)'},{k:'Guard',b:12,txt:'Preparing defence (12 block)'},
  {k:'Heavy slam',d:24,txt:'Preparing a heavy attack (24 damage)'},{k:'Double rend',d:7,x:2,txt:'Preparing a double strike (2 × 7 damage)'}];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const gear=k=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[k]||0),0);
-function fight(){if(!S.hunt.started||C)return;const f0=S.hunt.clues.length/CLUES.length,mh0=Math.round(HUNTS[S.active].mon.hp*(f0<0.5?1.4:1)*HPM),pmax=Math.round(maxHp()*(S.player.injuredUntil?0.75:1)*(S.debuffs.includes('wounded')?0.9:1)),deck=[];
+const gear=k=>eq().reduce((a,id)=>a+stat(id,k),0);
+function fight(){if(!S.hunt.started||C)return;const f0=S.hunt.clues.length/CLUES.length,mh0=Math.round(HUNTS[S.active].mon.hp*(f0<0.5?1.4:1)*HPM),pmax=Math.round(maxHp()*(S.player.injuredUntil?0.75:1)*(S.debuffs.slice(sk('res')).includes('wounded')?0.9:1)),deck=[];
  Object.entries(S.cards).forEach(([id,n])=>{const k=Math.min(n,S.deckCfg[id]??n);for(let i=0;i<k;i++)deck.push(id)});
- C={md:HUNTS[S.active].mon,mhp:mh0,mmax:mh0,mb:0,poison:0,php:pmax,pmax,blk:0,en:3,turn:1,draw:shuffle(deck),disc:[],hand:[],log:[`The ${HUNTS[S.active].mon.name} emerges.`],best:0,done:null,reveal:0,deb:[...S.debuffs],gb:S.hs.gear>0,rs:{i:f0>=0.5||(sk('trk')>=1&&f0>=0.34),w:f0>=1||(sk('trk')>=2&&f0>=0.5)},tgt:'body',parts:{head:0,tail:0},brk:{},exh:[],cancel:false,extra:false,stolen:0};if(C.gb)S.hs.gear--;if(C.deb.length)C.log.unshift('Debuffs: '+C.deb.join(', '));startTurn();render()}
+ C={md:HUNTS[S.active].mon,mhp:mh0,mmax:mh0,mb:0,poison:0,php:pmax,pmax,blk:0,en:3,turn:1,draw:shuffle(deck),disc:[],hand:[],log:[`The ${HUNTS[S.active].mon.name} emerges.`],best:0,done:null,reveal:0,deb:S.debuffs.slice(sk('res')),gb:S.hs.gear>0,rs:{i:f0>=0.5||(sk('trk')>=1&&f0>=0.34),w:f0>=1||(sk('trk')>=2&&f0>=0.5)},tgt:'body',parts:{head:0,tail:0},brk:{},exh:[],cancel:false,extra:false,stolen:0};if(C.gb)S.hs.gear--;if(C.deb.length)C.log.unshift('Debuffs: '+C.deb.join(', '));startTurn();render()}
 function drawN(n){while(n-->0){if(!C.draw.length){C.draw=shuffle(C.disc);C.disc=[]}if(!C.draw.length)return;C.hand.push(C.draw.pop())}}
 function startTurn(){const f=C.turn===1;const carry=Math.floor(C.blk*0.25*sk('end')),ke=C.turn>1?Math.min(C.en,sk('dis')):0;
- C.en=3+ke-(f&&C.deb.includes('exhausted')?1:0)+(C.php<C.pmax*0.3?2*sk('ls'):0);C.blk=gear('def')+carry;C.reveal=0;C.cancel=false;
- drawN(6+sk('int')-(f&&C.deb.includes('unfocused')?1:0))}
+ C.played=0;C.en=3+ke-(f&&C.deb.includes('exhausted')?1:0)+(f?gear('sta'):0)+(C.php<C.pmax*0.3?2*sk('ls'):0);C.blk=gear('def')+carry;C.reveal=0;C.cancel=false;
+ C.php=Math.min(C.pmax,C.php+fxs('regen'));drawN(6+sk('int')-(f&&C.deb.includes('unfocused')?1:0))}
 const intent=(k=0)=>C.md.int[(C.turn-1+k)%C.md.int.length];
-function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd||cd.c>C.en)return;C.en-=cd.c;C.hand.splice(i,1);(cd.exh||id==='stolen'?C.exh:C.disc).push(id);
- if(cd.d){const base=id==='stolen'?C.stolen:cd.d,P=PARTS[C.tgt],weak=C.md.weak===C.tgt;const raw=Math.round((base+gear('atk')+(C.gb?2:0))*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1)*P.m*(weak?1.5:1));C.best=Math.max(C.best,raw);let d=raw;if(!cd.pierce&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${weak?' (weak point!)':''}`);hitPart(P,raw);beep(220,.08);floatTxt('-'+d,'dmg')}
+function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd)return;const cost=costOf(cd);if(cost>C.en)return;C.en-=cost;C.played++;C.hand.splice(i,1);(cd.exh||id==='stolen'?C.exh:C.disc).push(id);
+ if(cd.d){const base=id==='stolen'?C.stolen:cd.d,P=PARTS[C.tgt],weak=C.md.weak===C.tgt;const crit=Math.random()<sk('crit')*0.1+fxs('crit');const raw=Math.round((base+gear('atk')+(C.gb?2:0)+(cd.c>=2?3*sk('hh'):0)+(C.tgt!=='body'?fxs('partDmg'):0))*(crit?1.5:1)*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1)*P.m*(weak?1.5:1));C.best=Math.max(C.best,raw);let d=raw;if(!(cd.pierce||(C.played===1&&fxs('pierceFirst')))&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${weak?' (weak point!)':''}${crit?' (CRIT!)':''}`);hitPart(P,raw);beep(220,.08);floatTxt('-'+d,'dmg')}
  if(cd.b)C.blk+=cd.b;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.steal){const it0=intent();C.cancel=true;C.stolen=Math.max(6,(it0.d?dmgOf(it0):0)*(it0.x||1));C.hand.push('stolen');C.log.unshift('You disrupt its attack and steal it!')}if(cd.extra)C.extra=true;if(cd.reveal)C.reveal=cd.reveal;if(cd.draw)drawN(cd.draw);if(cd.purge){C.deb=[];C.burn=0;C.pois=0;C.log.unshift('Debuffs cleansed')}
  if(C.mhp<=0)endFight(true);render()}
 function endTurn(){if(!C||C.done)return;C.disc.push(...C.hand);C.hand=[];C.mb=0;
  if(C.poison>0){const pd=C.poison*(C.md.pm??1);C.mhp=Math.max(0,C.mhp-pd);C.log.unshift(`Poison deals ${pd}`);C.poison--;if(C.mhp<=0){endFight(true);render();return}}
  if(C.extra){C.extra=false;C.log.unshift('Time bends: extra turn! The monster loses its action.');startTurn();render();return}
  let it=intent();if(it.tag&&C.brk[it.tag]){C.log.unshift(`${it.k} fails: its ${PARTS[it.tag].n.toLowerCase()} is broken`);it={k:'Staggered'}}if(C.cancel){C.log.unshift('Its attack was stolen!');it={k:'Disrupted'}}if(it.b)C.mb+=it.b;
- if(it.d)for(let h=0;h<(it.x||1);h++){let d=dmgOf(it);const a=Math.min(C.blk,d);C.blk-=a;d-=a;C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){C.php=Math.max(0,C.php-3);C.log.unshift('Burning: 3 damage');C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){C.php=Math.max(0,C.php-C.pois);C.log.unshift(`Venom: ${C.pois} damage`);C.pois--}
- if(C.php<=0){endFight(false);render();return}C.turn++;startTurn();render()}
+ if(it.d)for(let h=0;h<(it.x||1);h++){let d=dmgOf(it);const a=Math.min(C.blk,d);C.blk-=a;d-=a;d=hitMod(d);C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){C.php=Math.max(0,C.php-3);C.log.unshift('Burning: 3 damage');C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){C.php=Math.max(0,C.php-C.pois);C.log.unshift(`Venom: ${C.pois} damage`);C.pois--}
+ if(C.mhp<=0){endFight(true);render();return}if(C.php<=0){endFight(false);render();return}C.turn++;startTurn();render()}
 function endFight(win){S.debuffs=[];C.done=win?'win':'lose';C.loot=[];const H=S.hunt,m=S.mon[C.md.id];m.enc++;m.first=m.first||Date.now();
  if(win){S.player.gameUnlocked=false;C.loot.push('Hunting licence spent');const first=m.wins===0;m.wins++;m.firstWin=m.firstWin||Date.now();m.fastest=m.fastest?Math.min(m.fastest,C.turn):C.turn;m.maxDmg=Math.max(m.maxDmg||0,C.best);
   if(C.php===C.pmax)H.flawless=true;
@@ -508,7 +544,7 @@ function combatView(){const c=C,it=intent();
  return`<h1>Hunt: ${c.md.name}</h1><div class="grid"><div class="panel"><h2>${c.md.name} ${c.mhp}/${c.mmax}</h2>${bar('boss',c.mhp/c.mmax)}${art(true)}<div>${c.done?'':`<strong>${c.rs.i?intentText(it):'You cannot read its movements. Research it first to anticipate attacks.'}</strong>`}</div>
  ${c.reveal&&!c.done?`<small>Next: ${intent(1).k}, then ${intent(2).k}</small><br>`:''}<small>Block ${c.mb} · Poison ${c.poison}${c.md.pm?' (×'+c.md.pm+' effect)':''}</small></div>
  <div class="panel"><h2>You ${c.php}/${c.pmax}</h2>${bar('hp',c.php/c.pmax)}<div>Energy ${'●'.repeat(Math.max(0,c.en))}${'○'.repeat(Math.max(0,3-c.en))} (${c.en}) · Block ${c.blk} · Turn ${c.turn}${c.burn?' · Burning '+c.burn:''}${c.pois?' · Venom '+c.pois:''}</div><small>Draw ${c.draw.length} · Discard ${c.disc.length}${S.player.injuredUntil?' · Injured: −25% HP':''}</small></div></div>${res}
- ${c.done?'':`<div class="panel"><h2>Hand</h2><div>Target: ${Object.entries(PARTS).map(([k,P])=>`<button class="btn sm ${c.tgt===k?'gold':'ghost'}" data-a="tgt:${k}" ${c.brk[k]?'disabled':''}>${P.n}${P.thr?` ${c.brk[k]?'✗ broken':Math.min(P.thr,c.parts[k])+'/'+P.thr}`:''}${c.rs.w&&c.md.weak===k?' ★ weak':''}</button>`).join(' ')}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${cd.c>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${cd.c}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
+ ${c.done?'':`<div class="panel"><h2>Hand</h2><div>Target: ${Object.entries(PARTS).map(([k,P])=>`<button class="btn sm ${c.tgt===k?'gold':'ghost'}" data-a="tgt:${k}" ${c.brk[k]?'disabled':''}>${P.n}${P.thr?` ${c.brk[k]?'✗ broken':Math.min(P.thr,c.parts[k])+'/'+P.thr}`:''}${c.rs.w&&c.md.weak===k?' ★ weak':''}</button>`).join(' ')}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${costOf(cd)>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${costOf(cd)}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
  <p>${S.hs.stam>0?`<button class="btn" data-a="stam:">Stamina potion (+2 energy) ×${S.hs.stam}</button> `:''}<button class="btn gold" data-a="endturn:">End turn</button> <button class="btn ghost" data-a="retreat:">Retreat</button></p></div>`}
  <div class="panel"><h2>Combat log</h2>${c.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')}</div>`}
 /* ---------- polish: edit form, animations ---------- */
@@ -542,24 +578,25 @@ function weekStats(start){const d0=new Date(start+'T00:00'),days=[];for(let i=0;
  const inW=k=>k>=days[0]&&k<=days[6],cs=S.completions.filter(c=>inW(c.day)),tag=t=>cs.filter(c=>c.tag===t).length;
  const dn=S.quests.filter(q=>q.category==='daily'&&!q.archived).length;let fullDays=0;if(dn)days.forEach(k=>{if(cs.filter(c=>c.day===k&&c.cat==='daily').length>=dn)fullDays++});
  const wn=S.quests.filter(q=>q.category==='weekly'&&!q.archived).length,wd=cs.filter(c=>c.cat==='weekly').length;
- const bad=new Set();S.bad.forEach(h=>days.forEach(k=>{if(S.badLog.filter(l=>l.habit===h.id&&l.day===k).reduce((a,l)=>a+l.amount,0)>h.limit)bad.add(h.id+k)}));
+ const bad=new Set();S.bad.forEach(h=>{if(h.period==='weekly'){if(S.badLog.filter(l=>l.habit===h.id&&inW(l.day)).reduce((a,l)=>a+l.amount,0)>h.limit){bad.add(h.id+'w1');bad.add(h.id+'w2')}}else days.forEach(k=>{if(S.badLog.filter(l=>l.habit===h.id&&l.day===k).reduce((a,l)=>a+l.amount,0)>h.limit)bad.add(h.id+k)})});
  const missed=S.damageLog.filter(d=>d.key&&d.key.startsWith('miss|')&&inW(d.key.split('|')[2])).length;
  return{week:start,dn,fullDays,wn,wd,badDays:bad.size,missed,good:{exercise:tag('exercise'),reading:tag('reading'),organise:tag('organise'),sleep:tag('sleep')},hasEx:S.quests.some(q=>q.tag==='exercise'&&q.category!=='todo'),hasSl:S.quests.some(q=>q.tag==='sleep'&&q.category!=='todo'),total:cs.length}}
-function buildPrep(start){const w=weekStats(start),o={week:start,w,items:[],bonuses:[],debuffs:[],insight:false};
- if(w.good.exercise>=2){S.hs.stam++;o.items.push('Stamina potion')}
- if(w.good.reading>=2){S.hs.scroll++;o.insight=true;o.items.push('Investigation scroll');o.bonuses.push('Trail insight: Bram shares hints this week')}
+function buildPrep(start){const w=weekStats(start),cut=w.badDays>=4,o={week:start,w,items:[],bonuses:[],debuffs:[],insight:false};
+ if(!cut&&w.good.exercise>=2){S.hs.stam++;o.items.push('Stamina potion')}
+ if(!cut&&w.good.reading>=2){S.hs.scroll++;o.insight=true;o.items.push('Investigation scroll');o.bonuses.push('Trail insight: Bram shares hints this week')}
  if(w.good.organise>=2){S.hs.gear++;o.items.push('Equipment maintenance (+2 card damage next hunt)')}
  if(w.dn&&w.fullDays>=5){S.cons[60]=(S.cons[60]||0)+1;o.items.push('Greater Healing Potion')}
  if(w.wn&&w.wd>=w.wn){const pool=['riposte','cleave','purge'],c=pool.find(x=>!S.cards[x])||pool[Math.floor(Math.random()*3)];S.cards[c]=(S.cards[c]||0)+1;o.items.push('Card: '+CARDS[c].n)}
  if(w.hasEx&&!w.good.exercise||w.hasSl&&!w.good.sleep)o.debuffs.push('exhausted');
  if(w.badDays>=3)o.debuffs.push('weakened');if(w.missed>=4)o.debuffs.push('unfocused');if(w.missed>=8)o.debuffs.push('wounded');
+ if(o.items.length&&sk('prov')){S.hs.stam+=sk('prov');o.items.push(`+${sk('prov')} stamina (Provisions)`)}
  S.debuffs=['exhausted','unfocused','weakened','wounded'].filter(d=>S.debuffs.includes(d)||o.debuffs.includes(d)).slice(0,2);o.debuffs=o.debuffs.filter(d=>S.debuffs.includes(d));o.capped=true;
  const g=Object.values(w.good).reduce((a,b)=>a+b,0);
  o.score=Math.max(0,Math.min(100,Math.round(w.fullDays/7*40+(w.wn?w.wd/w.wn:1)*30+Math.min(30,g*5)-o.debuffs.length*10-w.badDays*3)));
  o.grade=o.score>=85?'S':o.score>=70?'A':o.score>=50?'B':o.score>=30?'C':'D';o.tier=o.score>=70?2:o.score>=50?1:0;
- if(o.tier)o.bonuses.push(`Tracking efficiency: +${o.tier*10}% movement speed`);
+ if(cut)o.bonuses.push('⚠ Stamina and scroll rewards withheld: too many bad-habit days this week');if(o.tier)o.bonuses.push(`Tracking efficiency: +${o.tier*10}% movement speed`);
  return o}
-function weeklyPrep(){const wk=weekKey(new Date(),S.settings.weekStart);if(S.prepWeek===wk)return;const prev=S.prepWeek;S.prepWeek=wk;if(!prev)return;S.prep=buildPrep(prev);toast(`Weekly hunting report ready: grade ${S.prep.grade}`);save()}
+function weeklyPrep(){const wk=weekKey(new Date(),S.settings.weekStart);if(S.prepWeek===wk)return;const prev=S.prepWeek;S.prepWeek=wk;if(!prev)return;S.prep=buildPrep(prev);S.stats.perfectWeeks=(S.prep.w.wn&&S.prep.w.wd>=S.prep.w.wn)?(S.stats.perfectWeeks||0)+1:0;toast(`Weekly hunting report ready: grade ${S.prep.grade}`);save()}
 V['Hunt Prep']=()=>{const p=S.prep,live=weekStats(weekKey(new Date(),S.settings.weekStart)),h=S.hs;
  const gl=w=>`Exercise ${w.good.exercise} · Reading ${w.good.reading} · Organisation ${w.good.organise} · Sleep ${w.good.sleep}`;
  return`<h1>Hunting preparation</h1><div class="grid"><div class="panel"><h2>Last week's report</h2>${p?`<div style="font-size:2rem;color:var(--gold)">Grade ${p.grade} <small>(${p.score}/100)</small></div><div>${gl(p.w)}</div><div>Full daily days: ${p.w.fullDays}/7 · Weekly quests: ${p.w.wd}/${p.w.wn} · Missed quests: ${p.w.missed} · Bad-habit days over limit: ${p.w.badDays}</div>
@@ -669,7 +706,7 @@ Object.assign(CARDS,{disrupt:{n:'Disrupt',t:'Special',c:2,steal:1,txt:'Cancel it
 const DMGM=1.4,HPM=1.25,dmgOf=it=>Math.round(it.d*DMGM);
 const intentText=it=>`Preparing ${it.k.toLowerCase()}`+(it.d?` (${dmgOf(it)}${it.x?' × '+it.x:''} damage${it.pois?' and venom':''}${it.burn?' and burning':''})`:it.b?` (${it.b} block)`:it.heal?` (heals ${it.heal})`:'');
 const PARTS={head:{n:'Head',m:1,thr:35},body:{n:'Body',m:1},tail:{n:'Tail',m:0.7,thr:30}};
-function hitPart(P,raw){const k=C.tgt;if(!P.thr||C.brk[k])return;C.parts[k]+=raw+4*sk('str');if(C.parts[k]>=P.thr){C.brk[k]=true;C.tgt='body';C.log.unshift(`${P.n} broken!`);toast(`${P.n} broken!`)}}
+function hitPart(P,raw){const k=C.tgt;if(!P.thr||C.brk[k])return;C.parts[k]+=raw+4*sk('str')+fxs('break');if(C.parts[k]>=P.thr){C.brk[k]=true;C.tgt='body';C.log.unshift(`${P.n} broken!`);toast(`${P.n} broken!`)}}
 INT[2].tag='tail';INT[3].tag='head';HUNTS.thorn.mon.weak='head';
 HUNTS.ember.mon.int[0].tag='head';HUNTS.ember.mon.int[1].tag='tail';HUNTS.ember.mon.int[2].tag='head';HUNTS.ember.mon.weak='tail';
 HUNTS.swamp.mon.int[0].tag='tail';HUNTS.swamp.mon.int[1].tag='head';HUNTS.swamp.mon.int[3].tag='tail';HUNTS.swamp.mon.weak='head';
@@ -711,6 +748,122 @@ function seedQuests(){const E=[
  let n=0;E.forEach(([category,name,difficulty,tag,target,missHp])=>{if(S.quests.some(q=>q.name===name&&q.category===category&&!q.archived))return;
   const keep=editId;FORM.quest({name,desc:'',category,difficulty,xp:'',target:String(target),icon:'',due:'',missHp,tag});editId=keep;n++});
  toast(n?`Added ${n} example quests`:'You already have all the examples')}
+function badHist(h){const out=[],d=new Date(),step=h.period==='weekly'?7:1,n=h.period==='weekly'?8:14;for(let i=0;i<n;i++){const pk=badPK(h,dayKey(d));out.push({pk,t:badTotalAt(h,pk)});d.setDate(d.getDate()-step)}return out.reverse()}
+function badCard(h){const t=badTotal(h),over=t>h.limit,w=h.period==='weekly'?'week':'day';
+ return`<div class="panel"><h2>${esc(h.name)} <span class="tag">${h.sev||'moderate'}</span> <span class="tag">${h.period==='weekly'?'weekly':'daily'} limit ${h.limit} ${esc(h.unit)}</span></h2><small>${esc(h.desc||'')} ${h.goal?'· Goal: '+esc(h.goal):''}</small>
+ <div>This ${w}: ${t}/${h.limit} ${esc(h.unit)} · ${badStreak(h)} ${w}s within target${h.effect?' · over limit causes: '+h.effect:''} · −${h.hp} HP when over</div>${bar(over?'hp':'xp',h.limit?t/h.limit:(t?1:0))}
+ <div style="display:flex;gap:3px;margin:6px 0">${badHist(h).map(x=>`<div title="${x.pk}: ${x.t}" style="width:18px;height:18px;border-radius:3px;background:${x.t>h.limit?'#d65a5a':x.t?'#d4a84b':'#5fbf8a'}"></div>`).join('')}</div><small>Last ${h.period==='weekly'?8:14} ${w}s: green within target and none logged, gold within target, red over.</small>
+ <form data-f="badlog" style="margin-top:8px"><input type="hidden" name="id" value="${h.id}"><div><label>Amount</label><input name="amount" type="number" min="1" value="1"></div><button class="btn">Log occurrence</button><button type="button" class="btn ghost" data-a="editbad:${h.id}">Edit</button><button type="button" class="btn ghost" data-a="delbad:${h.id}">Delete</button></form>
+ <details><summary>History</summary>${S.badLog.filter(l=>l.habit===h.id).slice(-8).reverse().map(l=>`<div><small>${l.day} · ${new Date(l.t).toLocaleTimeString()} · ${l.amount} ${esc(h.unit)}</small></div>`).join('')||'<small>No occurrences logged.</small>'}</details></div>`}
+function badView(){const e=editBad?S.bad.find(x=>x.id===editBad):null,v=(k,d='')=>esc(e&&e[k]!==undefined?e[k]:d);
+ const sel=(k,opts,d)=>opts.map(([val,l])=>`<option value="${val}" ${(e?e[k]||'':d)===val?'selected':''}>${l}</option>`).join('');
+ return`<h1>Bad habits</h1><div class="panel"><h2>${e?'Edit habit':'Track a habit to reduce'}</h2><form data-f="bad">${e?`<input type="hidden" name="id" value="${e.id}">`:''}
+ <div><label>Name</label><input name="name" required value="${v('name')}"></div><div><label>Description</label><input name="desc" value="${v('desc')}"></div>
+ <div><label>Personal goal</label><input name="goal" value="${v('goal')}" placeholder="e.g. under 30 minutes a day"></div>
+ <div><label>Target period</label><select name="period">${sel('period',[['daily','Daily'],['weekly','Weekly']],'daily')}</select></div>
+ <div><label>Limit per period</label><input name="limit" type="number" min="0" value="${v('limit',1)}"></div><div><label>Unit</label><input name="unit" value="${v('unit','times')}"></div>
+ <div><label>Severity</label><select name="sev">${sel('sev',[['mild','Mild: 2 HP'],['moderate','Moderate: 4 HP'],['severe','Severe: 8 HP']],'moderate')}</select></div>
+ <div><label>HP penalty (blank = by severity)</label><input name="hp" type="number" min="0" value="${e&&e.hpCustom?e.hp:''}"></div>
+ <div><label>Debuff when over limit</label><select name="effect">${sel('effect',[['','None'],['exhausted','Exhausted: less starting energy'],['unfocused','Unfocused: draw fewer cards'],['weakened','Weakened: less damage'],['wounded','Wounded: less starting HP']],'')}</select></div>
+ <button class="btn gold">${e?'Save changes':'Add habit'}</button>${e?'<button type="button" class="btn ghost" data-a="canceledit:">Cancel</button>':''}</form>
+ <small>One slip is not failure: penalties apply once per period, only when you pass your own limit. Lowering a limit counts as improving.</small></div>`+(S.bad.map(badCard).join('')||'<div class="panel"><small>No habits tracked yet.</small></div>')}
+ACH.push(
+ {id:'q1000',icon:'🏆',name:'Thousand Deeds',desc:'Complete 1,000 quests',xp:1000,sp:2,p:()=>[nQ(),1000]},
+ {id:'l25',icon:'⛰',name:'Seasoned Veteran',desc:'Reach level 25',xp:400,sp:1,p:()=>[levelInfo().level,25]},
+ {id:'l50',icon:'🥇',name:'Grandmaster',desc:'Reach level 50',xp:1000,sp:2,p:()=>[levelInfo().level,50]},
+ {id:'perfect4',icon:'📅',name:'Four Weeks Strong',desc:'Complete all weekly quests four weeks in a row',xp:300,sp:1,p:()=>[S.stats.perfectWeeks||0,4]},
+ {id:'habit30',icon:'🌿',name:'A Habit Formed',desc:'Complete the same daily quest on 30 different days',xp:250,sp:1,p:()=>{const m={};S.completions.forEach(c=>{if(c.cat==='daily')(m[c.id]=m[c.id]||new Set()).add(c.day)});return[Math.max(0,...Object.values(m).map(x=>x.size)),30]}},
+ {id:'improve',icon:'🌻',name:'Getting Better',desc:'Lower a bad-habit limit, then stay within it for 3 periods',xp:150,p:()=>[S.bad.filter(h=>h.lowered&&badStreak(h,h.lowered)>=3).length,1]});
+const ACHCAT={q1:'Quests',q50:'Quests',q100:'Quests',q500:'Quests',q1000:'Quests',s3:'Consistency',s7:'Consistency',s30:'Consistency',perfect4:'Consistency',l5:'Character',l10:'Character',l25:'Character',l50:'Character',sk1:'Character',gear:'Character',
+ inv1:'Hunting',allclues:'Hunting',win1:'Hunting',win2:'Hunting',win3:'Hunting',win5:'Hunting',flaw:'Hunting',boss1:'Hunting',prep1:'Hunting',bad7:'Personal improvement',improve:'Personal improvement',habit30:'Personal improvement'};
+ACH.forEach(a=>a.cat=ACHCAT[a.id]||'Hunting');
+const ACHRW={q100:{title:'the Steadfast'},q500:{item:'blade_relentless',title:'the Relentless'},q1000:{item:'crown_ledger',title:'Legend of the Ledger'},l10:{cos:'🏹'},l25:{cos:'🛡'},l50:{title:'Grandmaster',cos:'👑'},boss1:{cos:'🐉'},s30:{title:'the Unbreakable',cos:'🔥'},win3:{cos:'🐊'},perfect4:{title:'the Diligent'},habit30:{card:'purge'},improve:{cos:'🌱'},s7:{card:'riposte'}};
+ACH.forEach(a=>Object.assign(a,ACHRW[a.id]||{}));
+const rewardText=a=>[a.xp+' XP',a.sp?a.sp+' skill point'+(a.sp>1?'s':''):'',a.title?'title "'+a.title+'"':'',a.cos?'portrait '+a.cos:'',a.card?'card: '+CARDS[a.card].n:'',a.item?'item: '+(ITEMS[a.item]?ITEMS[a.item].name:a.item):''].filter(Boolean).join(', ');
+function achView(){const cats=['Quests','Consistency','Character','Hunting','Personal improvement'],done=ACH.filter(a=>S.ach[a.id]).length;
+ const card=a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.7'}"><h2>${u?a.icon:'🔒'} ${esc(a.name)}</h2><small>${esc(a.desc)}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t).toLocaleString()}/${t.toLocaleString()} · Reward: ${esc(rewardText(a))}${u?' · unlocked '+new Date(u).toLocaleDateString():''}</small></div>`};
+ return`<h1>Trophy room</h1><div class="panel">${done}/${ACH.length} unlocked</div>`+cats.map(c=>`<h2>${c}</h2><div class="grid">${ACH.filter(a=>a.cat===c).map(card).join('')}</div>`).join('')+
+ `<div class="grid"><div class="panel"><h2>Titles</h2>${S.titles.map((t,i)=>`<div class="row"><div class="g">${esc(t)}</div><button class="btn sm ${S.title===t?'gold':'ghost'}" data-a="title:${i}">${S.title===t?'Worn':'Wear'}</button></div>`).join('')||'<small>Earn titles from achievements.</small>'}</div>
+ <div class="panel"><h2>Portraits</h2>${S.cosmetics.map((c,i)=>`<button class="btn ${S.portrait===c?'gold':'ghost'}" style="font-size:1.6rem" data-a="portrait:${i}">${c}</button>`).join(' ')}</div></div>`}
+function canUp(id){const k=SKILLS[id];return!!k&&S.player.skillPoints>=k.cost&&sk(id)<k.max&&levelInfo().level>=k.minLvl&&(k.req||[]).every(r=>sk(r)>=1)}
+const skillSpent=()=>Object.entries(S.skills).reduce((a,[id,n])=>a+n*(SKILLS[id]?SKILLS[id].cost:1),0);
+const respecCost=()=>Math.min(500,50+10*skillSpent());
+const BUILDS={Berserker:{d:'Hit hard and break parts.',o:['str','hh','crit']},Guardian:{d:'Outlast every attack.',o:['end','vit','hard','ls']},Tracker:{d:'Read the monster and arrive well supplied.',o:['int','trk','dis','res','prov']},Tactician:{d:'Card economy and control.',o:['int','tac','dis','res']}};
+function skillView(){return`<h1>Skill tree</h1><div class="panel">Skill points: <strong>${S.player.skillPoints}</strong> · Spent: ${skillSpent()} <button class="btn sm ghost" data-a="respec:">Reset skills (${respecCost()} XP)</button></div>
+ <div class="panel"><h2>Builds</h2>${Object.entries(BUILDS).map(([n,b])=>`<div><button class="btn sm" data-a="build:${n}">${n}</button> <small>${b.d}</small></div>`).join('')}<small>A build spends your free points along its path, in order, within the tree's rules.</small></div>
+ <div class="tree">${['Strength','Intelligence','Discipline','Endurance'].map(b=>`<div><h2>${b}</h2>${Object.entries(SKILLS).filter(([,k])=>k.b===b).map(([id,k],i)=>{const lv=sk(id),locked=levelInfo().level<k.minLvl||!(k.req||[]).every(r=>sk(r)>=1);
+  return`${i?'<div class="link">│</div>':''}<div class="node ${locked&&!lv?'locked':''} ${lv>=k.max?'maxed':''}"><strong>${k.icon} ${k.name}</strong> <span class="tag">${lv}/${k.max}</span><br><small>${k.desc}</small><br><small>Cost ${k.cost} per level${k.minLvl>1?' · needs level '+k.minLvl:''}${(k.req||[]).length?' · needs '+k.req.map(r=>SKILLS[r].name).join(', '):''}</small><br><button class="btn sm gold" data-a="skill:${id}" ${canUp(id)?'':'disabled'}>Upgrade</button></div>`}).join('')}</div>`).join('')}</div>`}
+const costOf=cd=>Math.max(0,cd.c-(C&&C.played===0?sk('tac'):0)+(cd.b&&fxs('costDef')?1:0));
+function hitMod(d){if(d<=0)return d;d=Math.max(0,d-sk('hard'));
+ if(d>0&&Math.random()<fxs('dodge')){C.log.unshift('You dodge the blow!');return 0}
+ if(d>0&&fxs('ward')&&!C.wardUsed){C.wardUsed=true;C.log.unshift('Your ward absorbs the hit');return 0}
+ if(d>0&&fxs('thorns')){C.mhp=Math.max(0,C.mhp-fxs('thorns'));C.log.unshift(`Thorns reflect ${fxs('thorns')} damage`)}return d}
+/* ---------- Section 10: equipment ---------- */
+Object.keys(ITEMS).forEach(k=>delete ITEMS[k]);
+const I=(id,name,icon,slot,cat,rarity,lvl,st,fx,cost,desc,set)=>{ITEMS[id]={name,icon,slot,cat,rarity,lvl,hp:st.hp||0,xp:st.xp||0,atk:st.atk||0,def:st.def||0,sta:st.sta||0,fx:fx||{},cost,desc,set}};
+I('iron_sword','Iron Sword','🗡','main','Sword','Common',1,{atk:2},{},80,'A reliable blade.');
+I('steel_sword','Steel Sword','🗡','main','Sword','Uncommon',4,{atk:4,xp:3},{},220,'Well balanced steel.');
+I('hunting_dagger','Hunting Dagger','🔪','main','Dagger','Common',2,{atk:1},{crit:.15},100,'Quick and precise.');
+I('great_sword','Greatsword','⚔','main','Greatsword','Uncommon',5,{atk:6},{costDef:1},260,'Enormous damage, but you commit to offence.');
+I('hunter_bow_axe',"Hunter's Axe",'🪓','main','Axe','Uncommon',3,{atk:3,hp:5},{partDmg:4},200,'Built for chopping heads and tails.');
+I('hunters_pike',"Hunter's Spear",'🔱','main','Spear','Uncommon',4,{atk:3},{pierceFirst:1},210,'Finds the gap in any guard.');
+I('war_hammer','War Hammer','🔨','main','Hammer','Uncommon',4,{atk:3},{break:8},220,'Smashes monster parts.');
+I('thorn_spear','Thorn Spear','🔱','main','Spear','Rare',3,{atk:4,hp:5,xp:6},{pierceFirst:1},0,'Crafted from thorn scales.');
+I('wyrm_blade','Wyrmfang Blade','🗡','main','Sword','Epic',5,{atk:5,hp:10,xp:8},{crit:.1},0,'Forged from wyrm scales.');
+I('cinder_blade','Cinderfang Blade','⚔','main','Greatsword','Epic',6,{atk:8,xp:5},{costDef:1},0,'Glows with ember heat.');
+I('bog_spear','Bogwarden Spear','🔱','main','Spear','Epic',7,{atk:7,hp:5,xp:5},{pierceFirst:1},0,'Slick with swamp venom.');
+I('blade_relentless','Blade of the Relentless','🗡','main','Sword','Legendary',20,{atk:12,xp:10},{crit:.2},0,'Awarded for 500 quests.');
+I('wood_shield','Wooden Shield','🛡','off','Shield','Common',1,{def:2},{},70,'Basic protection.');
+I('iron_shield','Iron Shield','🛡','off','Shield','Uncommon',4,{def:4,hp:10},{},200,'Solid and heavy.');
+I('parry_dagger','Parrying Dagger','🗡','off','Dagger','Rare',5,{atk:1},{crit:.1},240,'A second blade.');
+I('leather_cap','Leather Cap','🧢','helm','Light','Common',1,{def:1},{dodge:.03},60,'Light head protection.','hunter');
+I('iron_helm','Iron Helm','⛑','helm','Heavy','Uncommon',3,{def:3,hp:5},{},160,'Heavy and sturdy.');
+I('crown_ledger','Crown of the Ledger','👑','helm','Magical','Mythic',30,{def:6,hp:60,xp:15,atk:4,sta:1},{regen:3,crit:.1},0,'Mythic reward for 1,000 quests.');
+I('leather_vest','Leather Vest','🦺','chest','Light','Common',1,{def:2,hp:10},{dodge:.05},80,'Light and quiet.','hunter');
+I('scout_cloak','Scout Cloak','🧥','chest','Light','Uncommon',3,{def:3,hp:10},{dodge:.08},180,'Favoured by scouts.');
+I('chain_mail','Chain Mail','⛓','chest','Medium','Rare',4,{def:4,hp:30},{},300,'Balanced mail.');
+I('mage_robe','Mage Robe','👘','chest','Magical','Uncommon',4,{def:2,hp:15},{regen:2},240,'Restores 2 HP each turn.');
+I('thorn_cuirass','Thornmaw Cuirass','🛡','chest','Medium','Rare',3,{def:3,hp:35,xp:2},{},0,'Crafted from thorn scales.');
+I('wyrm_armour','Wyrmscale Armour','🛡','chest','Heavy','Epic',5,{def:6,hp:50,xp:3},{},0,'Heavy scale plate.');
+I('cinder_mantle','Cinderscale Mantle','🧥','chest','Magical','Epic',6,{def:5,hp:20,xp:2},{regen:3},0,'Warm with ember magic.');
+I('bog_armour','Bog-hide Armour','🛡','chest','Heavy','Epic',7,{def:6,hp:25,xp:3},{thorns:1},0,'Spiked with bog hide.');
+I('leather_gloves','Leather Gloves','🧤','gloves','Light','Common',1,{def:1},{dodge:.03},50,'Light gloves.','hunter');
+I('iron_gauntlets','Iron Gauntlets','🥊','gloves','Heavy','Uncommon',4,{def:2,atk:1},{},150,'Weighted gauntlets.');
+I('leather_pants','Leather Leggings','👖','legs','Light','Common',1,{def:1,hp:5},{dodge:.03},55,'Light leggings.','hunter');
+I('iron_greaves','Iron Greaves','🦿','legs','Heavy','Uncommon',3,{def:3},{},150,'Heavy leg plate.');
+I('swift_boots','Swift Boots','👢','boots','Light','Common',1,{def:1},{dodge:.04},55,'Light boots.','hunter');
+I('iron_boots','Iron Boots','🥾','boots','Heavy','Uncommon',3,{def:2,hp:10},{},140,'Heavy boots.');
+I('wind_boots','Windrunner Boots','👟','boots','Light','Rare',6,{def:2,sta:1},{dodge:.06},320,'Start every hunt with +1 energy.');
+I('amulet_thorns','Thorn Amulet','📿','neck','Amulet','Uncommon',3,{hp:10},{thorns:2},180,'Reflects damage when you are hit.');
+I('amulet_vigour','Amulet of Vigour','📿','neck','Amulet','Rare',6,{hp:30,def:1},{},300,'Fills you with vitality.');
+I('ring_vigour','Ring of Vigour','💍','ring','Ring','Common',2,{hp:15},{},120,'A simple ring.');
+I('ring_focus','Ring of Focus','💍','ring','Ring','Uncommon',4,{xp:4,atk:1},{},220,'Sharpens the mind.');
+I('hunters_ring',"Hunter's Ring",'💍','ring','Ring','Rare',5,{hp:10,xp:4},{},260,'A ring worn by veterans.');
+I('lucky_charm','Lucky Charm','🍀','acc','Charm','Uncommon',2,{xp:5},{crit:.05},250,'Fortune favours you.');
+I('talisman_ward','Ward Talisman','🔮','acc','Talisman','Rare',5,{},{ward:1},320,'Absorbs the first hit of every fight.');
+const SLOTLBL={main:'Main hand',off:'Off hand',helm:'Helmet',chest:'Chest',gloves:'Gloves',legs:'Legs',boots:'Boots',neck:'Necklace',ring1:'Ring 1',ring2:'Ring 2',acc:'Accessory'};
+const SLOTS=Object.keys(SLOTLBL);
+const eq=()=>Object.values(S.equip).filter(id=>ITEMS[id]);
+const upg=id=>(S.upg&&S.upg[id])||0;
+const stat=(id,k)=>{const it=ITEMS[id],u=upg(id);return(it[k]||0)+(k==='atk'&&it.atk?u:0)+(k==='def'&&it.def?u:0)+(k==='hp'?5*u:0)};
+const setDone=()=>{const x=['helm','chest','gloves','legs','boots'].map(k=>S.equip[k]&&ITEMS[S.equip[k]]);return x.every(i=>i&&i.set)&&new Set(x.map(i=>i.set)).size===1};
+const fxs=k=>eq().reduce((a,id)=>a+((ITEMS[id].fx||{})[k]||0),0)+(k==='dodge'&&setDone()?0.05:0);
+function fxText(it){const f=it.fx||{},t=[];if(f.crit)t.push(Math.round(f.crit*100)+'% crit');if(f.dodge)t.push(Math.round(f.dodge*100)+'% dodge');if(f.costDef)t.push('defence cards cost +1');if(f.pierceFirst)t.push('first attack each turn ignores block');if(f.break)t.push('+'+f.break+' break damage');if(f.partDmg)t.push('+'+f.partDmg+' damage to head and tail');if(f.regen)t.push('heal '+f.regen+' HP each turn');if(f.thorns)t.push('reflect '+f.thorns+' damage when hit');if(f.ward)t.push('absorbs the first hit of a fight');return t.join(', ')}
+const itemStats=(it,id)=>{const u=id?upg(id):0;return[it.atk&&`+${it.atk+u} attack`,it.def&&`+${it.def+u} defence (block each turn)`,(it.hp||u)&&`+${it.hp+5*u} HP`,it.sta&&`+${it.sta} starting energy`,it.xp&&`+${it.xp}% XP`,fxText(it)].filter(Boolean).join(', ')||'no bonus'};
+function cmp(id){const it=ITEMS[id],cur=S.equip[it.slot==='ring'?'ring1':it.slot];if(cur===id)return'equipped';
+ const d=[['atk','attack'],['def','defence'],['hp','HP'],['sta','energy'],['xp','% XP']].map(([k,l])=>{const n=stat(id,k)-(cur?stat(cur,k):0);return n?`${n>0?'+':''}${n} ${l}`:''}).filter(Boolean).join(', ');return`vs ${cur?ITEMS[cur].name:'empty slot'}: ${d||'same stats'}`}
+function itemRow(id,btns){const it=ITEMS[id],u=upg(id);return`<div class="row r-${it.rarity}"><div style="font-size:1.6rem">${it.icon}</div><div class="g"><strong>${esc(it.name)}${u?' +'+u:''}</strong> <span class="tag">${it.rarity}</span> <span class="tag">${it.cat}</span><small>${esc(it.desc||'')} · ${SLOTLBL[it.slot==='ring'?'ring1':it.slot].replace(' 1','')} · needs level ${it.lvl}<br>${itemStats(it,id)}${S.inv.includes(id)?'<br>'+cmp(id):''}</small></div>${btns}</div>`}
+function equipView(){const eqIds=new Set(Object.values(S.equip));
+ const bt=id=>eqIds.has(id)?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:`<button class="btn sm" data-a="equip:${id}" ${levelInfo().level<ITEMS[id].lvl?'disabled':''}>Equip</button>`;
+ const up=id=>upg(id)>=5?'<span class="tag">max</span>':`<button class="btn sm ghost" data-a="upgrade:${id}" ${spendable()<(upg(id)+1)*60?'disabled':''}>Upgrade ${(upg(id)+1)*60} XP</button>`;
+ const slots=SLOTS.map(k=>{const id=S.equip[k];return`<div class="row"><div class="g"><strong>${SLOTLBL[k]}</strong><small>${id?esc(ITEMS[id].name)+(upg(id)?' +'+upg(id):'')+' · '+itemStats(ITEMS[id],id):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`}).join('');
+ const mats=Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>k.replace('_',' ')+' ×'+n).join(', ')||'none yet';
+ const src=mat=>{const h=Object.values(HUNTS).find(x=>x.mon.mat===mat);return h?h.mon.name:'a boss'};
+ return`<h1>Equipment</h1><div class="grid"><div class="panel"><h2>Equipped</h2>${slots}<small>${setDone()?"✔ Hunter's Leather set complete: +5% dodge":"Wear all five Hunter's Leather pieces for a set bonus."}</small></div>
+ <div class="panel"><h2>Inventory</h2>${S.inv.map(id=>itemRow(id,bt(id)+up(id))).join('')||'<small>Nothing owned yet. Buy or craft gear.</small>'}</div></div>
+ <div class="panel"><h2>Shop (spendable XP: ${spendable().toLocaleString()})</h2>${Object.keys(ITEMS).filter(id=>ITEMS[id].cost>0&&!S.inv.includes(id)).sort((a,b)=>ITEMS[a].cost-ITEMS[b].cost).map(id=>itemRow(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
+ <div class="panel"><h2>Crafting</h2><div>Materials: ${mats}</div>${Object.entries(RECIPES).map(([id,r])=>{const have=S.mats[r.mat]||0,done=S.inv.includes(id);return itemRow(id,done?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${have<r.n?'disabled':''}>${r.n} ${r.mat.replace('_',' ')}</button>`).replace('</small>',!done&&have<r.n?` · need ${r.n-have} more: hunt the ${src(r.mat)}</small>`:'</small>')}).join('')}</div>`}
+Object.assign(ACH.find(a=>a.id==='gear'),{name:'Fully Kitted',desc:'Equip a complete armour set (helmet, chest, gloves, legs, boots)',p:()=>[setDone()?5:0,5]});
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);

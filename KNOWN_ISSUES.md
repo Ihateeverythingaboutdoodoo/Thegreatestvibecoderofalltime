@@ -16,3 +16,7 @@
 
 ## Brief gaps (groundwork to add)
 See the status review in the chat. Biggest: Hunter's Journal page, statistics charts, bad-habit fields (description, severity, weekly target, custom effects), settings (difficulty, quest XP scaling, boss damage, combat difficulty, theme), more achievements, more equipment slots and categories, boss phases and boss choice, shop cosmetics.
+
+## Deferred by design
+- The "Defeat a legendary monster" achievement is not listed yet: no monster is Legendary. Add it when one exists.
+- Equipment effects exist for sword/greatsword/dagger/axe/spear/hammer, light/medium/heavy/magical armour, amulets, charms and talismans. Off-hand shields only add defence.

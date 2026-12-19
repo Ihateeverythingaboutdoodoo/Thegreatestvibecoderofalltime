@@ -22,4 +22,4 @@ Everything lives in one object `S`, saved to `localStorage` under the key `hunte
 A quest named exactly `Iloveclaudexox` is a test quest: it pays 5,000,000,000,000 XP on every click.
 
 ## Tests
-`node tests/sections-3-5.js` runs 34 automated checks on quests, XP, levelling and health (no browser needed). They stub the page, so they do not replace trying the app in a real browser.
+`node tests/sections-3-5.js` (34 checks: quests, XP, levelling, health) and `node tests/sections-6-10.js` (92 checks: bad habits, daily bonus, achievements, skill tree, equipment and their combat effects) run without a browser. They stub the page, so they do not replace trying the app in a real browser.
