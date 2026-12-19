@@ -23,18 +23,25 @@ const periodKey=(cat,d=new Date())=>cat==='daily'?dayKey(d):cat==='weekly'?weekK
 /* ---------- shared data model ---------- */
 function defaultState(){return{version:VERSION,
  player:{name:'Hunter',hp:100,lifetimeXp:0,xpSpent:0,skillPoints:0,gameUnlocked:false,injuredUntil:null,lastRest:null},
- settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:2,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2,sound:true,anim:true,bonusS:15,bonusM:30,bonusL:50,bonusAll:50},
+ settings:{weekStart:1,maxHp:100,penalties:true,penaltyScale:1,regenPerDay:2,missHpDaily:3,missHpWeekly:10,missHpMonthly:20,healPerQuest:2,sound:true,anim:true,bonusS:15,bonusM:30,bonusL:50,bonusAll:50,bossDmg:{'Very Easy':10,'Easy':20,'Medium':40,'Hard':70,'Very Hard':100}},
  quests:[],completions:[],damageLog:[],bad:[],badLog:[],
- rewards:[
-  {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},
-  {id:uid(),name:'Extra TV episode',cost:150,type:'real'},
-  {id:uid(),name:'Order takeaway',cost:250,type:'real'},
-  {id:uid(),name:'Gaming evening',cost:500,type:'real'},
+  rewards:[
+  {id:uid(),name:'Favourite sweet drink',cost:100,type:'real'},{id:uid(),name:'Extra TV episode',cost:150,type:'real'},
+  {id:uid(),name:'Order takeaway',cost:250,type:'real'},{id:uid(),name:'Buy something small',cost:300,type:'real'},{id:uid(),name:'Gaming evening',cost:500,type:'real'},
   {id:uid(),name:'Healing Potion (+30 HP)',cost:60,type:'game',effect:'heal',amount:30},
-  {id:uid(),name:'XP Boost (+25% for 48h)',cost:120,type:'game',effect:'xpboost',hours:48}],
+  {id:uid(),name:'XP Boost (+25% for 48h)',cost:120,type:'game',effect:'xpboost',hours:48},
+  {id:uid(),name:'Damage Surge (+3 damage on every card, 48h)',cost:150,type:'game',effect:'dmgboost',hours:48},
+  {id:uid(),name:'Double Damage (×2 card damage, 48h)',cost:400,type:'game',effect:'double',hours:48},
+  {id:uid(),name:'Stamina Potion',cost:80,type:'game',effect:'supply',key:'stam'},
+  {id:uid(),name:'Investigation Scroll',cost:100,type:'game',effect:'supply',key:'scroll'},
+  {id:uid(),name:'Equipment Tune-up (+2 damage next hunt)',cost:120,type:'game',effect:'supply',key:'gear'},
+  {id:uid(),name:'New ability: Riposte',cost:180,type:'game',effect:'card',card:'riposte'},{id:uid(),name:'New ability: Cleave',cost:220,type:'game',effect:'card',card:'cleave'},
+  {id:uid(),name:'New ability: Clear Mind',cost:160,type:'game',effect:'card',card:'purge'},{id:uid(),name:'New ability: Brace',cost:150,type:'game',effect:'card',card:'brace'},
+  {id:uid(),name:'Fox portrait',cost:120,type:'game',effect:'cosmetic',icon:'🦊'},{id:uid(),name:'Wolf portrait',cost:120,type:'game',effect:'cosmetic',icon:'🐺'},
+  {id:uid(),name:'Eagle portrait',cost:150,type:'game',effect:'cosmetic',icon:'🦅'},{id:uid(),name:'Owl portrait',cost:150,type:'game',effect:'cosmetic',icon:'🦉'}],
  redemptions:[],effects:[],
  bonus:{day:null,id:null,claimed:false,history:[]},
- boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
+ boss:{id:'forest',name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[],log:[],hpById:{},dmgTotal:0},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
  hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let storageOK=true;try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){storageOK=false}
@@ -63,7 +70,7 @@ function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.unti
 function damage(n,why,key){
  if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale);if(n<=0)return;
  if(key&&S.damageLog.some(d=>d.key===key))return; // once per occurrence
- S.player.hp=Math.max(0,S.player.hp-n);S.damageLog.unshift({t:Date.now(),amount:n,why,key});
+ S.player.hp=Math.max(0,S.player.hp-n);S.damageLog.unshift({t:Date.now(),amount:n,why,key});if(key&&/^(miss|bad)\|/.test(key))bossHeal(n*10,'missed habit');
  toast(`−${n} HP — ${why}`,'bad');
  if(S.player.hp===0&&!S.player.injuredUntil){S.player.injuredUntil=Date.now()+864e5;toast('You are injured. Heal with a potion or rest a day.','bad')}
 }
@@ -75,7 +82,7 @@ const periodState=q=>{const k=periodKey(q.category);return q.progressKey===k?q.p
 function isDone(q){if(q.cheat)return false;return q.category==='todo'?q.completed:periodState(q)>=q.target}
 function completeQuest(id){
  const q=S.quests.find(x=>x.id===id);if(!q||isDone(q))return;lastDone=q.id;
- if(q.cheat){S.completions.push({key:q.id+'|'+Date.now()+'|'+Math.random(),id:q.id,name:q.name,cat:q.category,tag:'',day:dayKey(new Date()),t:Date.now()});addXp(q.xp,q.name);S.boss.hp=Math.max(0,S.boss.hp-BOSS_DMG[q.difficulty]);if(S.boss.hp===0)bossDefeated();checkBonus();updateStreak();save();render();return}
+ if(q.cheat){S.completions.push({key:q.id+'|'+Date.now()+'|'+Math.random(),id:q.id,name:q.name,cat:q.category,tag:'',day:dayKey(new Date()),t:Date.now()});addXp(q.xp,q.name);dealBoss(bossDmgFor(q.difficulty),q.name);checkBonus();updateStreak();save();render();return}
  const k=periodKey(q.category);if(q.progressKey!==k){q.progressKey=k;q.progress=0}
  q.progress++;
  if(q.progress<q.target){toast(`${q.name}: ${q.progress}/${q.target}`);save();render();return}
@@ -84,13 +91,10 @@ function completeQuest(id){
  if(S.completions.some(c=>c.key===ck||(q.category!=='todo'&&c.pk===k&&c.cat===q.category&&c.name===q.name))){toast('XP for this quest was already earned this period')}else{
   S.completions.push({key:ck,pk:k,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',diff:q.difficulty,late:!!(q.due&&q.due<dayKey(new Date())),day:dayKey(new Date()),t:Date.now()});
   addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
-  const bd=Math.round((BOSS_DMG[q.difficulty]||20));S.boss.hp=Math.max(0,S.boss.hp-bd);
-  if(S.boss.hp===0)bossDefeated();
+  dealBoss(bossDmgFor(q.difficulty),q.name);if(q.category==='weekly')dealBoss(100,'Weekly objective');if(q.category==='monthly')dealBoss(300,'Monthly objective');
  }
  checkBonus();updateStreak();save();render();
 }
-function bossDefeated(){S.mats.wyrm_scale=(S.mats.wyrm_scale||0)+2;toast('Looted 2 Wyrm Scales');S.boss.defeated.push({name:S.boss.name,t:Date.now()});addXp(200,`Defeated ${S.boss.name}`);S.player.skillPoints++;
- S.boss.maxHp=Math.round(S.boss.maxHp*1.5);S.boss.hp=S.boss.maxHp;toast('Boss defeated! +1 skill point','gold')}
 // Quests deliberately cannot be un-completed: that would allow XP exploits.
 function counts(cat){const qs=S.quests.filter(q=>q.category===cat&&!q.archived&&!q.cheat);const done=qs.filter(isDone).length;return{done,total:qs.length}}
 
@@ -151,8 +155,8 @@ const curBonus=()=>BONUSES.find(b=>b.id===S.bonus.id)||BONUSES[0];
 const bonusReward=b=>b.special?'a rare item':`${bx(b.tier).toLocaleString()} XP`;
 function checkBonus(){const b=curBonus(),[a,t]=b.test();
  if(a>=t&&!S.bonus.claimed){S.bonus.claimed=true;let r;if(b.special){r=giveSpecial(S.bonus.day);toast('Special bonus reward: '+r)}else{r=bx(b.tier)+' XP';addXp(bx(b.tier),'Bonus: '+b.text)}
-  S.bonus.history.push({day:S.bonus.day,text:b.text,reward:r});bonusFlash=true;floatTxt('Bonus complete!','dmg')}
- if(dailyAllDone()&&!S.bonus.allClaimed){S.bonus.allClaimed=true;addXp(S.settings.bonusAll,'All daily quests complete');bonusFlash=true}}
+  S.bonus.history.push({day:S.bonus.day,text:b.text,reward:r});dealBoss(150,'Daily bonus challenge');bonusFlash=true;floatTxt('Bonus complete!','dmg')}
+ if(dailyAllDone()&&!S.bonus.allClaimed){S.bonus.allClaimed=true;addXp(S.settings.bonusAll,'All daily quests complete');dealBoss(200+Math.min(300,(S.stats.streak||0)*25),'All dailies and streak');bonusFlash=true}}
 
 /* ---------- bad habits ---------- */
 function logBad(id,amount){const h=S.bad.find(x=>x.id===id);if(!h)return;amount=Math.max(1,Number(amount)||1);
@@ -173,17 +177,21 @@ function badStreak(h,since){let n=0;const d=new Date(),step=h.period==='weekly'?
  while(n<400){const pk=badPK(h,dayKey(d));if(pk<floor)break;if(badTotalAt(h,pk)>h.limit)break;n++;d.setDate(d.getDate()-step)}return n}
 function claimBadReward(h){const s=badStreak(h);h.rewarded=h.rewarded||[];
  const T=h.period==='weekly'?[[2,15],[4,40],[12,150]]:[[3,15],[7,40],[30,150]];
- T.forEach(([d,xp],i)=>{if(s>=d&&!h.rewarded.includes(d)){h.rewarded.push(d);addXp(xp,`${d} ${h.period==='weekly'?'weeks':'days'} within target: ${h.name}`);
+ T.forEach(([d,xp],i)=>{if(s>=d&&!h.rewarded.includes(d)){h.rewarded.push(d);addXp(xp,`${d} ${h.period==='weekly'?'weeks':'days'} within target: ${h.name}`);dealBoss(xp*4,'Improving: '+h.name);
   if(i===2){S.cons[60]=(S.cons[60]||0)+1;S.hs.scroll++;toast('Special reward: Greater Healing Potion and an Investigation scroll')}}})}
 
 /* ---------- shop ---------- */
 function buy(id){
  const r=S.rewards.find(x=>x.id===id);if(!r)return;
  if(spendable()<r.cost){toast('Not enough spendable XP','bad');return}
- if(r.type==='game'&&r.effect==='unlock'&&S.player.gameUnlocked){return}
- S.player.xpSpent+=r.cost;S.redemptions.unshift({t:Date.now(),name:r.name,cost:r.cost});
+ if(r.effect==='unlock'&&S.player.gameUnlocked)return;
+ if(r.effect==='cosmetic'&&S.cosmetics.includes(r.icon)){toast('You already own that portrait','bad');return}
+ S.player.xpSpent+=r.cost;S.redemptions.unshift({t:Date.now(),name:r.name,cost:r.cost,type:r.type});
  if(r.effect==='heal'){S.cons[r.amount]=(S.cons[r.amount]||0)+1;toast('Added to your pack')}
- if(r.effect==='xpboost')S.effects.push({kind:'xpboost',until:Date.now()+r.hours*36e5});
+ if(['xpboost','dmgboost','double'].includes(r.effect)){const ex=S.effects.find(e=>e.kind===r.effect&&e.until>Date.now());if(ex)ex.until+=r.hours*36e5;else S.effects.push({kind:r.effect,until:Date.now()+r.hours*36e5})}
+ if(r.effect==='supply'){S.hs[r.key]++;toast('Added to your hunting supplies')}
+ if(r.effect==='card'){S.cards[r.card]=(S.cards[r.card]||0)+1;toast('New ability: '+CARDS[r.card].n)}
+ if(r.effect==='cosmetic'){S.cosmetics.push(r.icon);toast('New portrait unlocked')}
  if(r.effect==='unlock'){S.player.gameUnlocked=true;S.player.everUnlocked=true}
  toast(`Purchased: ${r.name}`);save();render();
 }
@@ -212,7 +220,7 @@ Dashboard(){
   <div style="margin-top:6px"><small>Status:</small> ${statusTags()}</div></div>
  <div class="panel ${bonusFlash?'flash':''}"><h2>Daily bonus${b.special?' ★ special':''}</h2><p>${b.text}</p>${bar('xp',ba/bt)}<small>${ba}/${bt} · ${S.bonus.claimed?'✔ Claimed':'Reward'}: ${bonusReward(b)}</small><br><small>Finish every daily quest for +${S.settings.bonusAll} XP ${S.bonus.allClaimed?'✔':''}</small>${S.bonus.history.slice(-3).reverse().map(h=>`<div><small>${h.day}: ${esc(h.text)} → ${esc(String(h.reward||h.xp+' XP'))}</small></div>`).join('')}</div></div>
  <div class="panel"><div class="rings">${ring('Daily',counts('daily'),'#5fbf8a')}${ring('Weekly',counts('weekly'),'#5b9bd5')}${ring('Monthly',counts('monthly'),'#d4a84b')}</div></div>
- <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp}/${S.boss.maxHp} HP</small></div>
+ <div class="grid"><div class="panel"><h2>Boss: ${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<small>${S.boss.hp.toLocaleString()}/${S.boss.maxHp.toLocaleString()} HP · phase ${bossPhase()+1}/3: ${bossDef().phases[bossPhase()]}</small></div>
  <div class="panel"><h2>To-do quests</h2>${open.map(q=>questRow(q)).join('')||'<small>No open to-dos. Add one in Quests.</small>'}</div></div>
  <div class="panel"><h2>Recent XP</h2>${S.feed.slice(0,6).map(f=>`<div class="row"><div class="g">${esc(f.text)}</div></div>`).join('')||'<small>Complete a quest to earn your first XP.</small>'}</div>
  <div class="grid"><div class="panel"><h2>Recent completions</h2>${S.completions.slice(-5).reverse().map(c=>`<div class="row"><div class="g">${esc(c.name)}<small>${c.cat} · ${c.day}</small></div></div>`).join('')||'<small>Nothing completed yet.</small>'}</div>
@@ -235,16 +243,8 @@ Quests(){
  <button class="btn gold">Add quest</button></form></div>
  ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}${completedTodos()}<div class="panel"><small>Want the example quests from the brief?</small> <button class="btn sm" data-a="seed:">Add example quests</button> <small>(skips ones you already have)</small></div>`},
 'Bad Habits'(){return badView()},
-'Boss Board'(){return`<h1>Boss board</h1><div class="panel"><h2>${esc(S.boss.name)}</h2>${bar('boss',S.boss.hp/S.boss.maxHp)}<div>${S.boss.hp} HP left of ${S.boss.maxHp}</div>
- <small>Each quest deals damage by difficulty: ${Object.entries(BOSS_DMG).map(([k,v])=>k+' '+v).join(', ')}.</small></div>
- <div class="panel"><h2>Defeated</h2>${S.boss.defeated.map(d=>`<div class="row"><div class="g">${esc(d.name)}<small>${new Date(d.t).toLocaleDateString()}</small></div></div>`).join('')||'<small>None yet.</small>'}</div>`},
-Rewards(){
- const row=r=>`<div class="row"><div class="g"><strong>${esc(r.name)}</strong><small>${r.cost} XP</small></div><button class="btn sm gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Buy</button>${r.custom?`<button class="btn sm ghost" data-a="delrew:${r.id}">✕</button>`:''}</div>`;
- return`<h1>Reward shop</h1><div class="panel">Spendable XP: <strong>${spendable()}</strong> <small>(spending never lowers your level)</small></div>
- <div class="grid"><div class="panel"><h2>Real-life rewards</h2>${S.rewards.filter(r=>r.type==='real').map(row).join('')}
- <form data-f="reward" style="margin-top:10px"><div><label>Custom reward</label><input name="name" required></div><div><label>XP cost</label><input name="cost" type="number" min="1" required></div><button class="btn">Add</button></form></div>
- <div class="panel"><h2>In-game rewards</h2>${S.rewards.filter(r=>r.type==='game'&&!(r.effect==='unlock'&&S.player.gameUnlocked)).map(row).join('')}</div></div>
- <div class="panel"><h2>History</h2>${S.redemptions.slice(0,10).map(r=>`<div class="row"><div class="g">${esc(r.name)} <small>−${r.cost} XP · ${new Date(r.t).toLocaleString()}</small></div></div>`).join('')||'<small>No purchases.</small>'}</div>`},
+'Boss Board'(){return bossView()},
+Rewards(){return shopView()},
 Statistics(){
  const days=[];for(let i=27;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dayKey(d);days.push([k,S.completions.filter(c=>c.day===k).length])}
  const mx=Math.max(1,...days.map(d=>d[1]));
@@ -265,6 +265,7 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div><label>HP healed per completed quest</label><input name="healPerQuest" type="number" min="0" value="${s.healPerQuest}"></div>
  <div><label>Penalty strength (0–2)</label><input name="penaltyScale" type="number" step="0.1" min="0" max="2" value="${s.penaltyScale}"></div>
  <div><label>Week starts on</label><select name="weekStart">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<option value="${i}" ${i===s.weekStart?'selected':''}>${d}</option>`).join('')}</select></div>
+ ${Object.keys(s.bossDmg).map((d,i)=>`<div><label>Boss damage: ${d}</label><input name="bd${i}" type="number" min="0" value="${s.bossDmg[d]}"></div>`).join('')}
  <div><label>Daily bonus reward: small (XP)</label><input name="bonusS" type="number" min="0" value="${s.bonusS}"></div>
  <div><label>Daily bonus reward: medium (XP)</label><input name="bonusM" type="number" min="0" value="${s.bonusM}"></div>
  <div><label>Daily bonus reward: large (XP)</label><input name="bonusL" type="number" min="0" value="${s.bonusL}"></div>
@@ -289,7 +290,7 @@ Health(){const p=S.player,rested=p.lastRest===dayKey(new Date());
  const pots=Object.entries(S.cons).filter(([,n])=>n>0);
  return`<h1>Health</h1><div class="grid"><div class="panel"><h2>${p.hp}/${maxHp()} HP</h2>${bar('hp',p.hp/maxHp())}
  ${p.injuredUntil?`<div><span class="tag">Injured</span> −20% XP until you reach ${Math.ceil(maxHp()*.25)} HP (or ${new Date(p.injuredUntil).toLocaleString()})</div>`:'<div>No injuries.</div>'}
- ${S.effects.map(e=>`<div><span class="tag">${e.kind==='rested'?'Rested (+10% XP)':'XP boost'}</span> until ${new Date(e.until).toLocaleString()}</div>`).join('')}
+ ${S.effects.map(e=>`<div><span class="tag">${EFFL[e.kind]||e.kind}</span> until ${new Date(e.until).toLocaleString()}</div>`).join('')}
  <p><button class="btn gold" data-a="rest:" ${rested?'disabled':''}>${rested?'Rested today':'Rest: heal 10% and +10% XP for 12h'}</button></p>
  <small>Recovery: +${S.settings.healPerQuest} HP per completed quest, +${S.settings.regenPerDay} HP per day, potions and rest. Penalties are ${S.settings.penalties?'on':'off'} (change in Settings).</small></div>
  <div class="panel"><h2>Potions</h2>${pots.map(([a,n])=>`<div class="row"><div class="g">Healing potion (+${a} HP) ×${n}</div><button class="btn sm" data-a="usepot:${a}" ${p.hp>=maxHp()?'disabled':''}>Use</button></div>`).join('')||'<small>None. Buy some in the reward shop.</small>'}</div></div>
@@ -324,6 +325,8 @@ const ACT={
  seed:()=>seedQuests(),
  title:i=>{S.title=S.titles[+i]||'';save();render()},
  portrait:i=>{S.portrait=S.cosmetics[+i]||'🧙';save();render()},
+ editrew:id=>{const r=S.rewards.find(x=>x.id===id);if(!r||!r.custom)return;const n=prompt('Reward name',r.name);if(n===null)return;const c=prompt('XP cost',r.cost);r.name=n.trim()||r.name;if(c!==null&&+c>0)r.cost=Math.round(+c);save();render()},
+ bosssel:id=>{selectBoss(id);save();render()},
  canceledit:()=>{editId=null;editBad=null;render()},
  editbad:id=>{editBad=id;render();scrollTo(0,0)},
  quickadd:()=>{page='Quests';editId=null;render();setTimeout(()=>{const i=document.querySelector('form[data-f=quest] input[name=name]');if(i&&i.focus)i.focus()},0)},
@@ -352,7 +355,7 @@ const FORM={
  badlog:f=>logBad(f.id,f.amount),
  reward:f=>{S.rewards.push({id:uid(),name:f.name.trim(),cost:Number(f.cost),type:'real',custom:true});save();render()},
  settings:f=>{S.player.name=f.name||'Hunter';S.settings.maxHp=Number(f.maxHp)||100;S.settings.regenPerDay=Number(f.regenPerDay)||0;
-  S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';['bonusS','bonusM','bonusL','bonusAll'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.settings.anim=f.anim==='1';
+  S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';['bonusS','bonusM','bonusL','bonusAll'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));Object.keys(S.settings.bossDmg).forEach((d,i)=>S.settings.bossDmg[d]=Math.max(0,Number(f['bd'+i])||0));S.settings.anim=f.anim==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
 function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;bonusFlash=false;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
@@ -406,7 +409,7 @@ const ACH=[
  {id:'flaw',icon:'💎',name:'Untouched',desc:'Defeat a monster without taking damage',xp:100,p:()=>[S.hunt.flawless?1:0,1]},
  {id:'inv1',icon:'🔍',name:'Tracker',desc:'Complete your first investigation',xp:50,p:()=>[S.hunt.done?1:0,1]},
  {id:'allclues',icon:'👣',name:'Every Clue',desc:'Discover every clue in an investigation',xp:50,p:()=>[S.hunt.clues.length,CLUES.length]},
- {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[S.boss.defeated.length,1]},
+ {id:'boss1',icon:'🐉',name:'Wyrm Slayer',desc:'Defeat your first boss',xp:100,sp:1,p:()=>[new Set(S.boss.defeated.map(d=>d.id||d.name)).size,1]},
  {id:'bad7',icon:'🌱',name:'Steady Will',desc:'7 days within a bad-habit target',xp:80,p:()=>[Math.max(0,...S.bad.map(badStreak)),7]}];
 function awardAch(a){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints+=a.sp;
  if(a.title&&!S.titles.includes(a.title)){S.titles.push(a.title);if(!S.title)S.title=a.title}
@@ -523,7 +526,7 @@ function startTurn(){const f=C.turn===1;const carry=Math.floor(C.blk*0.25*sk('en
  C.php=Math.min(C.pmax,C.php+fxs('regen'));drawN(6+sk('int')-(f&&C.deb.includes('unfocused')?1:0))}
 const intent=(k=0)=>C.md.int[(C.turn-1+k)%C.md.int.length];
 function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd)return;const cost=costOf(cd);if(cost>C.en)return;C.en-=cost;C.played++;C.hand.splice(i,1);(cd.exh||id==='stolen'?C.exh:C.disc).push(id);
- if(cd.d){const base=id==='stolen'?C.stolen:cd.d,P=PARTS[C.tgt],weak=C.md.weak===C.tgt;const crit=Math.random()<sk('crit')*0.1+fxs('crit');const raw=Math.round((base+gear('atk')+(C.gb?2:0)+(cd.c>=2?3*sk('hh'):0)+(C.tgt!=='body'?fxs('partDmg'):0))*(crit?1.5:1)*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1)*P.m*(weak?1.5:1));C.best=Math.max(C.best,raw);let d=raw;if(!(cd.pierce||(C.played===1&&fxs('pierceFirst')))&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${weak?' (weak point!)':''}${crit?' (CRIT!)':''}`);hitPart(P,raw);beep(220,.08);floatTxt('-'+d,'dmg')}
+ if(cd.d){const base=id==='stolen'?C.stolen:cd.d,P=PARTS[C.tgt],weak=C.md.weak===C.tgt;const crit=Math.random()<sk('crit')*0.1+fxs('crit');const raw=Math.round((base+gear('atk')+(C.gb?2:0)+(cd.c>=2?3*sk('hh'):0)+(C.tgt!=='body'?fxs('partDmg'):0)+(hasEff('dmgboost')?3:0))*(crit?1.5:1)*(hasEff('double')?2:1)*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1)*P.m*(weak?1.5:1));C.best=Math.max(C.best,raw);let d=raw;if(!(cd.pierce||(C.played===1&&fxs('pierceFirst')))&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${weak?' (weak point!)':''}${crit?' (CRIT!)':''}`);hitPart(P,raw);beep(220,.08);floatTxt('-'+d,'dmg')}
  if(cd.b)C.blk+=cd.b;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.steal){const it0=intent();C.cancel=true;C.stolen=Math.max(6,(it0.d?dmgOf(it0):0)*(it0.x||1));C.hand.push('stolen');C.log.unshift('You disrupt its attack and steal it!')}if(cd.extra)C.extra=true;if(cd.reveal)C.reveal=cd.reveal;if(cd.draw)drawN(cd.draw);if(cd.purge){C.deb=[];C.burn=0;C.pois=0;C.log.unshift('Debuffs cleansed')}
  if(C.mhp<=0)endFight(true);render()}
 function endTurn(){if(!C||C.done)return;C.disc.push(...C.hand);C.hand=[];C.mb=0;
@@ -719,7 +722,7 @@ function updateBanner(){const b=$('#banner');if(!b)return;let t='';
  b.textContent=t;b.style.display=t?'block':'none'}
 function statusTags(){const p=S.player,t=[];
  if(p.injuredUntil)t.push('Injured (−20% XP)');
- S.effects.forEach(e=>t.push(`${e.kind==='rested'?'Rested (+10% XP)':'XP boost (+25%)'} until ${new Date(e.until).toLocaleString()}`));
+ S.effects.forEach(e=>t.push(`${EFFL[e.kind]||e.kind} until ${new Date(e.until).toLocaleString()}`));
  S.debuffs.forEach(d=>t.push(DEBTXT[d]||d));
  return t.length?t.map(x=>`<span class="tag">${esc(x)}</span>`).join(' '):'<small>none</small>'}
 function huntsPanel(){const lic=S.rewards.find(r=>r.effect==='unlock');
@@ -864,6 +867,44 @@ function equipView(){const eqIds=new Set(Object.values(S.equip));
  <div class="panel"><h2>Shop (spendable XP: ${spendable().toLocaleString()})</h2>${Object.keys(ITEMS).filter(id=>ITEMS[id].cost>0&&!S.inv.includes(id)).sort((a,b)=>ITEMS[a].cost-ITEMS[b].cost).map(id=>itemRow(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
  <div class="panel"><h2>Crafting</h2><div>Materials: ${mats}</div>${Object.entries(RECIPES).map(([id,r])=>{const have=S.mats[r.mat]||0,done=S.inv.includes(id);return itemRow(id,done?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${have<r.n?'disabled':''}>${r.n} ${r.mat.replace('_',' ')}</button>`).replace('</small>',!done&&have<r.n?` · need ${r.n-have} more: hunt the ${src(r.mat)}</small>`:'</small>')}).join('')}</div>`}
 Object.assign(ACH.find(a=>a.id==='gear'),{name:'Fully Kitted',desc:'Equip a complete armour set (helmet, chest, gloves, legs, boots)',p:()=>[setDone()?5:0,5]});
+const EFFL={xpboost:'XP boost (+25%)',rested:'Rested (+10% XP)',dmgboost:'Damage surge (+3 per card)',double:'Double damage (×2)'};
+const hasEff=k=>S.effects.some(e=>e.kind===k&&e.until>Date.now());
+const rewGroup=r=>r.type==='real'?'Real-life rewards':({xpboost:'Boosts',dmgboost:'Boosts',double:'Boosts',heal:'Healing and supplies',supply:'Healing and supplies',card:'Abilities (new cards)',cosmetic:'Cosmetics',unlock:'Hunting licence'}[r.effect]||'Other');
+function shopView(){const sp=spendable(),groups=['Real-life rewards','Boosts','Healing and supplies','Abilities (new cards)','Cosmetics','Hunting licence'];
+ const owned=r=>(r.effect==='cosmetic'&&S.cosmetics.includes(r.icon))||(r.effect==='unlock'&&S.player.gameUnlocked);
+ const row=r=>`<div class="row"><div class="g"><strong>${r.icon?r.icon+' ':''}${esc(r.name)}</strong><small>${r.cost.toLocaleString()} XP${r.cost>sp?' · need '+(r.cost-sp).toLocaleString()+' more':''}</small></div>${owned(r)?'<span class="tag">Owned</span>':`<button class="btn sm gold" data-a="buy:${r.id}" ${r.cost>sp?'disabled':''}>Buy</button>`}${r.custom?`<button class="btn sm ghost" data-a="editrew:${r.id}">Edit</button><button class="btn sm ghost" data-a="delrew:${r.id}">✕</button>`:''}</div>`;
+ return`<h1>Reward shop</h1><div class="panel">Spendable XP: <strong>${sp.toLocaleString()}</strong> <small>(spending never lowers your level)</small></div><div class="grid">`+groups.map(g=>{const rs=S.rewards.filter(r=>rewGroup(r)===g).sort((a,b)=>a.cost-b.cost);return rs.length||g==='Real-life rewards'?`<div class="panel"><h2>${g}</h2>${rs.map(row).join('')}${g==='Real-life rewards'?`<form data-f="reward" style="margin-top:10px"><div><label>Custom reward</label><input name="name" required></div><div><label>XP cost</label><input name="cost" type="number" min="1" required></div><button class="btn">Add</button></form>`:''}</div>`:''}).join('')+`</div><div class="panel"><h2>Active effects</h2>${statusTags()}</div><div class="panel"><h2>Redemption history</h2>${S.redemptions.slice(0,20).map(r=>`<div class="row"><div class="g">${esc(r.name)} <small>−${r.cost.toLocaleString()} XP · ${new Date(r.t).toLocaleString()}</small></div></div>`).join('')||'<small>No purchases yet.</small>'}</div>`}
+const BOSSES=[
+ {id:'forest',name:'Ancient Forest Wyrm',hp:5000,req:null,phases:['Awakened','Hardened hide','Enraged'],reward:{xp:300,sp:1,item:'wyrm_blade',card:'brace',cos:'🐉',mats:{wyrm_scale:5},licence:true}},
+ {id:'ash',name:'Ashen Tyrant',hp:8000,req:'forest',phases:['Smouldering','Cinder armour','Inferno'],reward:{xp:500,sp:2,item:'great_sword',card:'cleave',cos:'🌋',licence:true}},
+ {id:'mire',name:'Mire Matriarch',hp:12000,req:'ash',phases:['Stirring','Mud-caked','Venomous frenzy'],reward:{xp:800,sp:2,item:'amulet_vigour',card:'purge',cos:'🦎',licence:true}},
+ {id:'frost',name:'Frost Colossus',hp:18000,req:'mire',phases:['Dormant','Ice plate','Blizzard'],reward:{xp:1200,sp:3,item:'wind_boots',cos:'❄',licence:true}},
+ {id:'proc',name:'The Procrastination Dragon',hp:30000,req:'frost',phases:['Lurking','Scaled with excuses','Doom scroll'],reward:{xp:2000,sp:4,item:'talisman_ward',cos:'☄',title:'Dragonbane',licence:true}}];
+const bossDef=()=>BOSSES.find(b=>b.id===S.boss.id)||BOSSES[0];
+const bossUnlocked=b=>!b.req||S.boss.defeated.some(d=>d.id===b.req);
+function selectBoss(id){const b=BOSSES.find(x=>x.id===id);if(!b||!bossUnlocked(b))return;S.boss.hpById[S.boss.id]=S.boss.hp;S.boss.id=id;S.boss.name=b.name;S.boss.maxHp=b.hp;S.boss.hp=Math.min(b.hp,S.boss.hpById[id]||b.hp)}
+const bossPhase=()=>{const p=S.boss.hp/S.boss.maxHp;return p>0.66?0:p>0.33?1:2};
+const bossDmgFor=d=>(S.settings.bossDmg||BOSS_DMG)[d]||0;
+function dealBoss(n,why){n=Math.round(n*(bossPhase()===1?0.85:1));if(n<=0)return;const ph0=bossPhase();S.boss.hp=Math.max(0,S.boss.hp-n);S.boss.dmgTotal=(S.boss.dmgTotal||0)+n;
+ S.boss.log.unshift({t:Date.now(),text:`−${n} ${why}`});S.boss.log=S.boss.log.slice(0,20);
+ if(S.boss.hp===0)return bossDefeated();if(bossPhase()>ph0)toast(`${S.boss.name} enters phase ${bossPhase()+1}: ${bossDef().phases[bossPhase()]}`)}
+function bossHeal(n,why){if(S.boss.hp<=0)return;n=Math.round(n*(bossPhase()===2?2:1));S.boss.hp=Math.min(S.boss.maxHp,S.boss.hp+n);S.boss.log.unshift({t:Date.now(),text:`+${n} ${why}: the boss recovers`});S.boss.log=S.boss.log.slice(0,20)}
+function bossDefeated(){const b=bossDef(),r=b.reward,first=!S.boss.defeated.some(d=>d.id===b.id);S.boss.defeated.push({id:b.id,name:b.name,t:Date.now(),first});
+ if(first){addXp(r.xp,'Defeated '+b.name);S.player.skillPoints+=r.sp;if(r.item&&!S.inv.includes(r.item))S.inv.push(r.item);if(r.card)S.cards[r.card]=(S.cards[r.card]||0)+1;if(r.cos&&!S.cosmetics.includes(r.cos))S.cosmetics.push(r.cos);if(r.title&&!S.titles.includes(r.title))S.titles.push(r.title);
+  Object.entries(r.mats||{}).forEach(([k,n])=>S.mats[k]=(S.mats[k]||0)+n);if(r.licence){S.player.gameUnlocked=true;S.player.everUnlocked=true}toast(b.name+' defeated! Rewards claimed and a free hunting licence granted.')}
+ else{addXp(Math.round(r.xp/4),'Rematch: '+b.name);toast(b.name+' defeated again (rematch reward only).')}
+ S.boss.hp=b.hp;S.boss.maxHp=b.hp}
+function bossView(){const b=bossDef(),B=S.boss,ph=bossPhase(),pct=Math.round(B.hp/B.maxHp*100);
+ return`<h1>Boss board</h1><div class="panel"><h2>${esc(B.name)}</h2><div style="position:relative">${bar('boss',B.hp/B.maxHp)}<div style="position:absolute;left:66%;top:0;bottom:0;border-left:1px dashed var(--gold)"></div><div style="position:absolute;left:33%;top:0;bottom:0;border-left:1px dashed var(--gold)"></div></div>
+ <div>${B.hp.toLocaleString()} / ${B.maxHp.toLocaleString()} HP · ${pct}% left · <strong>${(B.maxHp-B.hp).toLocaleString()}</strong> dealt · ${B.hp.toLocaleString()} remaining</div>
+ <div>Phase ${ph+1}/3: <strong>${b.phases[ph]}</strong>${ph===1?' · quest damage −15%':ph===2?' · missed habits heal it double':''}</div>
+ <h3>Damage per quest</h3><small>${Object.entries(S.settings.bossDmg).map(([k,v])=>k+' '+v).join(' · ')} (change in Settings)</small>
+ <h3>Bonus damage</h3><small>All dailies done: 200 plus streak×25 · Weekly objective: +100 · Monthly objective: +300 · Daily bonus challenge: +150 · Bad-habit improvement milestones: 4× their XP. Missed quests and bad habits heal the boss (10 HP per HP you lose).</small>
+ <h3>Reward for the first victory</h3><small>${b.reward.xp} XP · ${b.reward.sp} skill points${b.reward.item?' · '+esc(ITEMS[b.reward.item].name):''}${b.reward.card?' · card: '+CARDS[b.reward.card].n:''}${b.reward.cos?' · portrait '+b.reward.cos:''}${b.reward.title?' · title '+b.reward.title:''} · a free hunting licence. Rematches pay a quarter of the XP only.</small></div>
+ <div class="panel"><h2>Choose your boss</h2>${BOSSES.map(x=>`<div class="row"><div class="g"><strong>${esc(x.name)}</strong><small>${x.hp.toLocaleString()} HP${S.boss.defeated.some(d=>d.id===x.id)?' · defeated':''}${bossUnlocked(x)?'':' · locked: defeat '+BOSSES.find(y=>y.id===x.req).name+' first'}</small></div><button class="btn sm ${B.id===x.id?'gold':'ghost'}" data-a="bosssel:${x.id}" ${bossUnlocked(x)&&B.id!==x.id?'':'disabled'}>${B.id===x.id?'Active':'Fight'}</button></div>`).join('')}</div>
+ <div class="grid"><div class="panel"><h2>Recent hits</h2>${B.log.slice(0,10).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Complete quests to strike the boss.</small>'}</div>
+ <div class="panel"><h2>Defeated</h2>${B.defeated.slice().reverse().map(d=>`<div class="row"><div class="g">${esc(d.name)}<small>${new Date(d.t).toLocaleDateString()}${d.first?' · first victory':' · rematch'}</small></div></div>`).join('')||'<small>None yet.</small>'}</div></div>`}
+{const a=ACH.find(x=>x.id==='boss1');ACH.push({id:'boss3',icon:'⚜',name:'Boss Hunter',desc:'Defeat three different bosses',xp:400,sp:2,cat:'Hunting',p:()=>[new Set(S.boss.defeated.map(d=>d.id)).size,3]})}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);
