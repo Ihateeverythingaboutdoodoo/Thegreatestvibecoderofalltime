@@ -6,7 +6,7 @@
    dates and state > XP/levels > health > quests, resets, bonus > bad habits > shop > UI helpers and pages (V) > actions (ACT) and forms (FORM)
    > Stage 2 gear, skills, achievements > Stage 3 hunting world > Stage 4 journal > Stage 5 combat > Stage 6 weekly prep > Stage 7 extra hunts
    Rendering: render() rebuilds the active page from V[page](); clicks use data-a="action:id" routed to ACT; forms use data-f routed to FORM. */
-const SAVE_KEY='hunters-ledger',VERSION=1;
+const SAVE_KEY='hunters-ledger',VERSION=1;let lastDone=null;
 const DIFF={'Very Easy':5,'Easy':10,'Medium':20,'Hard':35,'Very Hard':50};
 const BOSS_DMG={'Very Easy':10,'Easy':20,'Medium':40,'Hard':70,'Very Hard':100};
 const $=(s,r=document)=>r.querySelector(s);
@@ -54,7 +54,7 @@ function addXp(n,why){
  toast(`+${n} XP — ${why}`);floatXp(n);beep(660,.08);
  const after=levelInfo().level;
  if(after>before){beep(880,.3);const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
-  const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`;document.body.append(o);setTimeout(()=>o.remove(),1800);}
+  const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`+(after>before?` · +${after-before} skill point${after-before>1?'s':''}`:'')+levelUnlocks(before,after);document.body.append(o);setTimeout(()=>o.remove(),1800);}
 }
 const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp');
 function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.until>n)}
@@ -74,15 +74,15 @@ function heal(n){S.player.hp=Math.min(maxHp(),S.player.hp+n)}
 const periodState=q=>{const k=periodKey(q.category);return q.progressKey===k?q.progress:0};
 function isDone(q){if(q.cheat)return false;return q.category==='todo'?q.completed:periodState(q)>=q.target}
 function completeQuest(id){
- const q=S.quests.find(x=>x.id===id);if(!q||isDone(q))return;
+ const q=S.quests.find(x=>x.id===id);if(!q||isDone(q))return;lastDone=q.id;
  if(q.cheat){S.completions.push({key:q.id+'|'+Date.now()+'|'+Math.random(),id:q.id,name:q.name,cat:q.category,tag:'',day:dayKey(new Date()),t:Date.now()});addXp(q.xp,q.name);S.boss.hp=Math.max(0,S.boss.hp-BOSS_DMG[q.difficulty]);if(S.boss.hp===0)bossDefeated();checkBonus();updateStreak();save();render();return}
  const k=periodKey(q.category);if(q.progressKey!==k){q.progressKey=k;q.progress=0}
  q.progress++;
  if(q.progress<q.target){toast(`${q.name}: ${q.progress}/${q.target}`);save();render();return}
  if(q.category==='todo')q.completed=true;
  const ck=`${q.id}|${k}`; // one XP award per quest per period
- if(!S.completions.some(c=>c.key===ck)){
-  S.completions.push({key:ck,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',day:dayKey(new Date()),t:Date.now()});
+ if(S.completions.some(c=>c.key===ck||(q.category!=='todo'&&c.pk===k&&c.cat===q.category&&c.name===q.name))){toast('XP for this quest was already earned this period')}else{
+  S.completions.push({key:ck,pk:k,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',day:dayKey(new Date()),t:Date.now()});
   addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
   const bd=Math.round((BOSS_DMG[q.difficulty]||20));S.boss.hp=Math.max(0,S.boss.hp-bd);
   if(S.boss.hp===0)bossDefeated();
@@ -200,8 +200,8 @@ Dashboard(){
  <div class="panel"><h2>Recent achievements</h2>${Object.entries(S.ach).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id])=>{const a=ACH.find(x=>x.id===id);return a?`<div class="row"><div style="font-size:1.4rem">${a.icon}</div><div class="g">${a.name}<small>${a.desc}</small></div></div>`:''}).join('')||'<small>None yet.</small>'}</div>
  ${huntsPanel()}${prepPanel()}</div>`},
 Quests(){
- const sec=(cat,label)=>`<div class="panel"><h2>${label}</h2>${S.quests.filter(q=>q.category===cat&&!q.archived&&!(cat==='todo'&&q.completed)).map(questRow).join('')||'<small>None yet.</small>'}</div>`;
- return`<h1>Quests</h1><div class="panel"><h2>New quest</h2><form data-f="quest">
+ const sec=(cat,label)=>`<div class="panel"><h2>${label}</h2>${S.quests.filter(q=>q.category===cat&&!q.archived&&!(cat==='todo'&&q.completed)).sort(byDue).map(questRow).join('')||'<small>None yet.</small>'}</div>`;
+ return`<h1>Quests</h1>${S.quests.length?'':`<div class="panel"><p>New here? Add the example quests from the brief to get started, then edit or delete them.</p><button class="btn gold" data-a="seed:">Add example quests</button></div>`}<div class="panel"><h2>New quest</h2><form data-f="quest">
  <div><label>Name</label><input name="name" required></div><div><label>Description</label><input name="desc"></div>
  <div><label>Category</label><select name="category"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="todo">To-do</option></select></div>
  <div><label>Difficulty</label><select name="difficulty">${Object.keys(DIFF).map(d=>`<option ${d==='Medium'?'selected':''}>${d}</option>`).join('')}</select></div>
@@ -212,7 +212,7 @@ Quests(){
  <div><label>Due date (optional)</label><input name="due" type="date"></div>
  <div><label>HP lost if missed</label><input name="missHp" type="number" min="0" placeholder="category default"></div>
  <button class="btn gold">Add quest</button></form></div>
- ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}`},
+ ${sec('daily','Daily')}${sec('weekly','Weekly')}${sec('monthly','Monthly')}${sec('todo','To-do')}${completedTodos()}<div class="panel"><small>Want the example quests from the brief?</small> <button class="btn sm" data-a="seed:">Add example quests</button> <small>(skips ones you already have)</small></div>`},
 'Bad Habits'(){
  return`<h1>Bad habits</h1><div class="panel"><h2>Track a habit to reduce</h2><form data-f="bad">
  <div><label>Name</label><input name="name" required></div><div><label>Goal</label><input name="goal" placeholder="Under 30 min a day"></div>
@@ -291,7 +291,7 @@ Equipment(){const eq=Object.values(S.equip);
 Achievements(){return`<h1>Trophy room</h1><div class="grid">${ACH.map(a=>{const[c,t]=a.p(),u=S.ach[a.id];return`<div class="panel" style="${u?'border-color:var(--gold)':'opacity:.65'}"><h2>${u?a.icon:'🔒'} ${a.name}</h2><small>${a.desc} · Reward: ${a.xp} XP${a.sp?' + 1 skill point':''}</small>${bar('xp',Math.min(1,c/t))}<small>${Math.min(c,t)}/${t}</small></div>`}).join('')}</div>`}
 };
 function questRow(q){const done=isDone(q),pr=q.category==='todo'?(q.completed?1:0):periodState(q);
- return`<div class="row ${done?'done':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp.toLocaleString()} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
+ return`<div class="row ${done?'done':''} ${lastDone===q.id?'flash':''}"><div style="font-size:1.4rem">${esc(q.icon||'⚔')}</div><div class="g"><strong>${esc(q.name)}</strong><small>${esc(q.desc||'')} ${q.target>1?`· ${pr}/${q.target}`:''} · ${q.xp.toLocaleString()} XP · ${q.difficulty}${q.category!=='todo'?' · −'+q.missHp+' HP if missed':''}${q.due?(!isDone(q)&&q.due<dayKey(new Date())?' · overdue (was due '+q.due+')':' · due '+q.due):''}</small></div>
  <button class="btn sm gold" data-a="done:${q.id}" ${done?'disabled':''}>${done?'Done':q.target>1?'+1':'Complete'}</button><button class="btn sm ghost" data-a="editq:${q.id}">Edit</button><button class="btn sm ghost" data-a="delq:${q.id}">✕</button></div>`}
 
 const ACT={
@@ -309,6 +309,7 @@ const ACT={
  rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
  editq:id=>{editId=id;render();scrollTo(0,0)},
+ seed:()=>seedQuests(),
  canceledit:()=>{editId=null;render()},
  quickadd:()=>{page='Quests';editId=null;render();setTimeout(()=>{const i=document.querySelector('form[data-f=quest] input[name=name]');if(i&&i.focus)i.focus()},0)},
  buy:id=>buy(id),jsel:id=>{jsel=id;render()},jf:id=>{jf=id;render()},dlg:i=>pickChoice(+i),act:()=>interact(),
@@ -331,7 +332,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';S.settings.anim=f.anim==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
+function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));setActive(S.active);save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -693,6 +694,23 @@ function prepPanel(){const w=weekStats(weekKey(new Date(),S.settings.weekStart))
  return`<div class="panel"><h2>Hunting preparation</h2><div>${S.prep?`Last report: grade <strong>${S.prep.grade}</strong> (${S.prep.score}/100)`:'First report arrives when the next week begins.'}</div>
  <div>Stamina potions ${h.stam} · Scrolls ${h.scroll} · Gear tune-up ${h.gear?'ready':'none'}</div><div>Debuffs: ${S.debuffs.length?S.debuffs.join(', '):'none'}</div>
  <small>This week: exercise ${w.good.exercise}, reading ${w.good.reading}, organisation ${w.good.organise}, sleep ${w.good.sleep}. Tag quests with a habit type to count.</small><p><button class="btn sm" data-p="Hunt Prep">Open preparation</button></p></div>`}
+const byDue=(a,b)=>(a.due||'9999')<(b.due||'9999')?-1:(a.due||'9999')>(b.due||'9999')?1:0;
+function completedTodos(){const d=S.quests.filter(q=>q.category==='todo'&&q.completed).slice(-10).reverse();
+ return`<div class="panel"><h2>Completed to-dos</h2>${d.map(q=>`<div class="row done"><div class="g"><strong>${esc(q.name)}</strong><small>${q.xp.toLocaleString()} XP earned</small></div></div>`).join('')||'<small>Finished to-dos are kept here permanently.</small>'}</div>`}
+function levelUnlocks(b,a){const g=Object.values(ITEMS).filter(i=>i.cost>0&&i.lvl>b&&i.lvl<=a).map(i=>i.name),rb=rankAt(b),ra=rankAt(a);
+ return(g.length?' · Gear now equippable: '+g.slice(0,4).join(', '):'')+(ra!==rb?' · New rank: '+ra:'')}
+function rankAt(l){return l>=15?'Master Hunter':l>=10?'Veteran':l>=6?'Hunter':l>=3?'Tracker':'Rookie'}
+function seedQuests(){const E=[
+ ['daily','Walk 1 kilometre','Easy','exercise',1,''],['daily','Drink 2 litres of water','Easy','',1,''],['daily','Read for 20 minutes','Easy','reading',1,'3'],
+ ['daily','Make the bed','Very Easy','organise',1,''],['daily','Exercise','Medium','exercise',1,'5'],['daily','Clean desk','Easy','organise',1,''],
+ ['weekly','Clean the bathroom','Medium','organise',1,''],['weekly','Do laundry','Easy','',1,''],['weekly','Go to the gym three times','Hard','exercise',3,''],
+ ['weekly','Meal preparation','Medium','',1,''],['weekly','Organise desk','Easy','organise',1,''],
+ ['monthly','Deep clean bedroom','Hard','organise',1,''],['monthly','Organise wardrobe','Medium','organise',1,''],['monthly','Review monthly finances','Medium','',1,''],
+ ['monthly','Complete a personal project','Very Hard','',1,''],['monthly','Read an entire book','Hard','reading',1,''],
+ ['todo','Book an appointment','Easy','',1,''],['todo','Buy groceries','Easy','',1,''],['todo','Complete an assignment','Hard','',1,''],['todo','Fix something in the house','Medium','',1,'']];
+ let n=0;E.forEach(([category,name,difficulty,tag,target,missHp])=>{if(S.quests.some(q=>q.name===name&&q.category===category&&!q.archived))return;
+  const keep=editId;FORM.quest({name,desc:'',category,difficulty,xp:'',target:String(target),icon:'',due:'',missHp,tag});editId=keep;n++});
+ toast(n?`Added ${n} example quests`:'You already have all the examples')}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);

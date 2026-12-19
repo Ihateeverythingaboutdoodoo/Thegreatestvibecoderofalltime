@@ -44,3 +44,4 @@ button.card{text-align:center;cursor:pointer;font:inherit;margin:0}.parch .row{b
 .noanim *{transition:none!important;animation:none!important}
 .xpfloat.dmg{color:#d65a5a;top:35%;font-size:1.4rem}.xpfloat.hurt{color:#ff8a5a;top:70%;left:30%;font-size:1.4rem}
 #banner{position:fixed;left:0;right:0;bottom:0;background:#3a2a1a;color:var(--gold);border-top:1px solid var(--gold);padding:8px 16px;text-align:center;font-size:.9rem;z-index:8}
+.row.flash{animation:flash .9s ease-out}@keyframes flash{0%{background:rgba(212,168,75,.45);transform:scale(1.01)}100%{background:transparent;transform:none}}
