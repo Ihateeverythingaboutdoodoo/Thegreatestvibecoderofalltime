@@ -29,16 +29,16 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[]},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return defaultState()}}
-function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.mon={...base.mon,...d.mon};m.hunts=d.hunts||{};m.hunts.thorn={...base.hunt,...(m.hunts.thorn||d.hunt||{})};m.hunts.ember={...base.hunt,...(m.hunts.ember||{})};m.hunts.swamp={...base.hunt,...(m.hunts.swamp||{})};m.active=d.active||'thorn';m.hunt=m.hunts[m.active];m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});return m}
+function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.mon={...base.mon,...d.mon};m.hunts=d.hunts||{};m.hunts.thorn={...base.hunt,...(m.hunts.thorn||d.hunt||{})};m.hunts.ember={...base.hunt,...(m.hunts.ember||{})};m.hunts.swamp={...base.hunt,...(m.hunts.swamp||{})};m.active=d.active||'thorn';m.hunt=m.hunts[m.active];m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});m.cards={...base.cards,...d.cards};m.player.everUnlocked=!!(d.player&&(d.player.everUnlocked||d.player.gameUnlocked));m.rewards.forEach(r=>{if(r.effect==='unlock')r.name='Hunting Licence: unlocks one hunt (spent when you win)'});return m}
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
 
 /* ---------- XP / levels ---------- */
 const need=l=>l<=4?[100,150,225,325][l-1]:Math.round(325*Math.pow(1.4,l-4)/5)*5;
 function levelInfo(){let xp=S.player.lifetimeXp,l=1;while(xp>=need(l)){xp-=need(l);l++}return{level:l,cur:xp,next:need(l)}}
-const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100+sk('int')*0.05)*(S.player.injuredUntil?0.8:1)*(S.effects.some(e=>e.kind==='rested')?1.1:1)};
+const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?1.25:1)*(1+bonus('xp')/100)*(S.player.injuredUntil?0.8:1)*(S.effects.some(e=>e.kind==='rested')?1.1:1)};
 const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
 function addXp(n,why){
  const before=levelInfo().level;n=Math.round(n*xpMult());
@@ -48,12 +48,12 @@ function addXp(n,why){
  if(after>before){beep(880,.3);const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
   const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`;document.body.append(o);setTimeout(()=>o.remove(),1800);}
 }
-const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp')+sk('end')*10;
+const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp');
 function expireEffects(){const n=Date.now();S.effects=S.effects.filter(e=>e.until>n)}
 
 /* ---------- health ---------- */
 function damage(n,why,key){
- if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale*(1-0.1*sk('dis')));if(n<=0)return;
+ if(!S.settings.penalties)return;n=Math.round(n*S.settings.penaltyScale);if(n<=0)return;
  if(key&&S.damageLog.some(d=>d.key===key))return; // once per occurrence
  S.player.hp=Math.max(0,S.player.hp-n);S.damageLog.unshift({t:Date.now(),amount:n,why,key});
  toast(`−${n} HP — ${why}`,'bad');
@@ -75,7 +75,7 @@ function completeQuest(id){
  if(!S.completions.some(c=>c.key===ck)){
   S.completions.push({key:ck,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',day:dayKey(new Date()),t:Date.now()});
   addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
-  const bd=Math.round((BOSS_DMG[q.difficulty]||20)*(1+0.1*sk('str')));S.boss.hp=Math.max(0,S.boss.hp-bd);
+  const bd=Math.round((BOSS_DMG[q.difficulty]||20));S.boss.hp=Math.max(0,S.boss.hp-bd);
   if(S.boss.hp===0)bossDefeated();
  }
  checkBonus();updateStreak();save();render();
@@ -155,7 +155,7 @@ function buy(id){
  S.player.xpSpent+=r.cost;S.redemptions.unshift({t:Date.now(),name:r.name,cost:r.cost});
  if(r.effect==='heal'){S.cons[r.amount]=(S.cons[r.amount]||0)+1;toast('Added to your pack')}
  if(r.effect==='xpboost')S.effects.push({kind:'xpboost',until:Date.now()+r.hours*36e5});
- if(r.effect==='unlock')S.player.gameUnlocked=true;
+ if(r.effect==='unlock'){S.player.gameUnlocked=true;S.player.everUnlocked=true}
  toast(`Purchased: ${r.name}`);save();render();
 }
 
@@ -252,11 +252,11 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <button class="btn ghost" data-a="reset:">Reset everything</button></div>`},
 'Monster Journal'(){return journalView()},
 'Monster Hunts'(){const H=S.hunt;if(C)return combatView();
- if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is locked</h2><p>Unlock the monster-hunting game permanently for ${r.cost} XP. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
+ if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is closed</h2><p>Buy a hunting licence for ${r.cost} XP. It opens the world for one hunt and is spent when you win, so you'll need to earn another. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
  return`<h1>Monster hunts</h1><div class="panel">${Object.entries(HUNTS).map(([k,h])=>`<button class="btn sm ${S.active===k?'gold':'ghost'}" data-a="sethunt:${k}" ${!unlocked(k)?'disabled':''}>${h.title}</button> `).join('')}<small>Each contract unlocks after you defeat the previous monster.</small></div><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas>
  <div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
  <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button> <button class="btn gold" data-a="act:">Interact</button></span></div></div>
- <div class="grid"><div class="panel"><h2>Contract: ${HUNTS[S.active].title}</h2>${H.done?`<p>Complete. ${HUNTS[S.active].done}</p><button class="btn gold" data-a="fight:">Hunt the ${HUNTS[S.active].mon.name}</button>`:H.started?'<p>Follow the trail east and gather every clue.</p>':`<p>Speak to ${HUNTS[S.active].giver}.</p>`}
+ <div class="grid"><div class="panel"><h2>Contract: ${HUNTS[S.active].title}</h2>${H.done?`<p>Complete. ${HUNTS[S.active].done}</p><button class="btn gold" data-a="fight:">Hunt the ${HUNTS[S.active].mon.name}</button>`:H.started?`<p>Follow the trail and gather every clue. Research reveals its moves and weak point; fighting blind means a tougher monster.</p><button class="btn ghost" data-a="fight:">Ambush it now (${Math.round(S.hunt.clues.length/CLUES.length*100)}% researched)</button>`:`<p>Speak to ${HUNTS[S.active].giver}.</p>`}
  ${S.hs.scroll>0&&H.started&&!H.done?`<button class="btn sm" data-a="scroll:">Read investigation scroll ×${S.hs.scroll}</button>`:''}<div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
  ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong><small>${c.text}</small></div></div>`).join('')}</div>
  <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins in the village.</small>'}</div></div>`},
@@ -271,7 +271,7 @@ Health(){const p=S.player,rested=p.lastRest===dayKey(new Date());
  <div class="panel"><h2>Damage history</h2>${S.damageLog.slice(0,30).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`},
 Character(){const L=levelInfo(),p=S.player;const slot=s=>{const id=S.equip[s];return`<div class="row"><div class="g"><strong>${s}</strong><small>${id?esc(ITEMS[id].name)+' · '+itemStats(ITEMS[id]):'Empty'}</small></div>${id?`<button class="btn sm ghost" data-a="unequip:${id}">Unequip</button>`:''}</div>`};
  return`<h1>${esc(p.name)}</h1><div class="grid"><div class="panel"><div style="font-size:4rem">🧙</div><div>Level ${L.level} · XP ${L.cur}/${L.next}</div>${bar('xp',L.cur/L.next)}<div>HP ${p.hp}/${maxHp()}</div>${bar('hp',p.hp/maxHp())}
- <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills: +${sk('end')*10} HP, +${sk('int')*5}% XP, +${sk('str')*10}% boss damage, −${sk('dis')*10}% penalties</div></div>
+ <div>Skill points: ${p.skillPoints}</div><div>Gear bonus: +${bonus('hp')} HP, +${bonus('xp')}% XP</div><div>Skills now shape your combat. See the Skill Tree.</div></div>
  <div class="panel"><h2>Equipped</h2>${['weapon','armour','accessory'].map(slot).join('')}</div></div>`},
 'Skill Tree'(){return`<h1>Skill tree</h1><div class="panel">Skill points: <strong>${S.player.skillPoints}</strong> (earned from levelling, achievements and bosses) <button class="btn sm ghost" data-a="respec:">Reset skills (100 XP)</button></div>
  <div class="grid">${Object.entries(SKILLS).map(([id,k])=>`<div class="panel"><h2>${k.icon} ${k.name}</h2><small>${k.desc}</small><div>Level ${sk(id)}/${k.max}</div>${bar('xp',sk(id)/k.max)}<button class="btn sm gold" data-a="skill:${id}" ${S.player.skillPoints<1||sk(id)>=k.max?'disabled':''}>Upgrade (1 point)</button></div>`).join('')}</div>`},
@@ -296,6 +296,7 @@ const ACT={
  sethunt:id=>{if(!HUNTS[id]||!unlocked(id)){toast('Defeat the previous monster first','bad');return}S.active=id;setActive(id);save();render()},
  deckup:id=>{const c=S.deckCfg[id]??S.cards[id];S.deckCfg[id]=Math.min(S.cards[id],c+1);save();render()},
  deckdn:id=>{if(deckSize()<=8){toast('A deck needs at least 8 cards','bad');return}const c=S.deckCfg[id]??S.cards[id];S.deckCfg[id]=Math.max(0,c-1);save();render()},
+ tgt:k=>{if(C&&!C.done&&PARTS[k]&&!C.brk[k]){C.tgt=k;render()}},
  fight:()=>fight(),play:i=>playCard(+i),endturn:()=>endTurn(),retreat:()=>{C=null;render()},closefight:()=>{C=null;render()},
  rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
@@ -335,10 +336,12 @@ const ITEMS={
  thorn_cuirass:{name:'Thornmaw Cuirass',slot:'armour',rarity:'Rare',lvl:3,hp:35,xp:2,cost:0},
  thorn_spear:{name:'Thorn Spear',slot:'weapon',rarity:'Rare',lvl:3,hp:5,xp:6,cost:0}};
 const RECIPES={wyrm_blade:{mat:'wyrm_scale',n:4},wyrm_armour:{mat:'wyrm_scale',n:6},thorn_cuirass:{mat:'thorn_scale',n:4},thorn_spear:{mat:'thorn_scale',n:3}};
-const SKILLS={str:{name:'Heavy Hand',icon:'⚔',max:5,desc:'+10% damage to the real-life boss and +1 damage on attack cards, per level.'},
- int:{name:'Scholar',icon:'📖',max:5,desc:'+5% XP from everything per level.'},
- dis:{name:'Steady Resolve',icon:'🛡',max:5,desc:'−10% missed-habit and bad-habit damage per level.'},
- end:{name:'Thick Skin',icon:'❤',max:5,desc:'+10 maximum HP and +1 starting block each combat turn, per level.'}};
+const SKILLS={str:{name:'Breaker',icon:'🔨',max:3,desc:'Every attack adds +4 per level to the part-break meter of the part you target, so tails and heads snap sooner.'},
+ int:{name:'Analyst',icon:'📖',max:2,desc:'Draw +1 card at the start of every turn, per level.'},
+ dis:{name:'Focus',icon:'🧘',max:3,desc:'Unspent energy carries over: keep up to 1 per level into your next turn.'},
+ end:{name:'Bulwark',icon:'🛡',max:3,desc:'Keep 25% per level of your unused block at the start of your next turn.'},
+ trk:{name:'Keen Eye',icon:'👁',max:2,desc:'Level 1: read monster moves after researching a third of the clues. Level 2: reveal the weak part after half.'},
+ ls:{name:'Last Stand',icon:'🔥',max:1,desc:'Below 30% HP you gain +2 energy each turn.'}};
 const sk=id=>S.skills[id]||0;
 const bonus=stat=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[stat]||0),0);
 const itemStats=it=>[it.hp?`+${it.hp} HP`:'',it.xp?`+${it.xp}% XP`:'',it.atk?`+${it.atk} card damage`:'',it.def?`+${it.def} block each turn`:''].filter(Boolean).join(', ')||'no bonus';
@@ -416,7 +419,13 @@ function draw(g,H){const cam=cl(H.x-320,0,360);g.save();g.clearRect(0,0,640,360)
  g.fillStyle=HUNTS[S.active].bg[2];TREES.forEach(([x,y])=>{g.beginPath();g.arc(x,y,16,0,7);g.fill()});
  CLUES.forEach(c=>{if(H.clues.includes(c.id)){g.fillStyle='#5fbf8a';g.fillRect(c.x-5,c.y-5,10,10)}else if(avail(c)){g.fillStyle='#ffe08a';g.beginPath();g.arc(c.x,c.y,6+Math.sin(Date.now()/200)*2,0,7);g.fill()}});
  g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';g.fillText(n.n,n.x,n.y-16)});
- g.fillStyle='#e8e4d8';g.beginPath();g.arc(H.x,H.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(H.x+8,H.y-12,3,16);g.restore()}
+ const nx=CLUES.find(avail);
+ if(nx){const lc=[...CLUES].reverse().find(c=>H.clues.includes(c.id)),sx=lc?lc.x:250,sy=lc?lc.y:200;g.fillStyle='rgba(255,224,138,.4)';for(let i=1;i<=6;i++){const t=i/7;g.beginPath();g.arc(sx+(nx.x-sx)*t,sy+(nx.y-sy)*t+Math.sin(i*1.7)*6,3,0,7);g.fill()}}
+ g.fillStyle='#e8e4d8';g.beginPath();g.arc(H.x,H.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(H.x+8,H.y-12,3,16);g.restore();
+ g.fillStyle='rgba(10,10,15,.75)';g.fillRect(500,8,132,44);g.strokeStyle='#3a3550';g.strokeRect(500,8,132,44);
+ const mx=x=>504+x/1020*124,my=y=>12+y/360*36,dot=(x,y,c,r)=>{g.fillStyle=c;g.fillRect(mx(x)-r,my(y)-r,r*2,r*2)};
+ Object.values(NPCS).forEach(n=>dot(n.x,n.y,n.c,2));CLUES.forEach(c=>{if(H.clues.includes(c.id))dot(c.x,c.y,'#5fbf8a',2)});
+ if(nx){dot(nx.x,nx.y,'#ffe08a',3);g.fillStyle='#ffe08a';g.textAlign='right';g.fillText(`Next: ${Math.round(Math.hypot(nx.x-H.x,nx.y-H.y)/10)} m ${nx.x>H.x?'→':'←'}`,626,66)}dot(H.x,H.y,'#fff',2)}
 addEventListener('keydown',e=>{if(page!=='Monster Hunts'||!S.player.gameUnlocked||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
  if(e.key.startsWith('Arrow')||e.key===' ')e.preventDefault();keys[e.key]=true;if(e.key==='e'||e.key===' ')interact()});
 addEventListener('keyup',e=>{delete keys[e.key]});
@@ -460,34 +469,37 @@ const INT=[{k:'Claw swipe',d:11,txt:'Preparing a claw swipe (11 damage)'},{k:'Gu
  {k:'Heavy slam',d:24,txt:'Preparing a heavy attack (24 damage)'},{k:'Double rend',d:7,x:2,txt:'Preparing a double strike (2 × 7 damage)'}];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const gear=k=>Object.values(S.equip).reduce((a,id)=>a+((ITEMS[id]||{})[k]||0),0);
-function fight(){if(!S.hunt.done)return;const pmax=Math.round(maxHp()*(S.player.injuredUntil?0.75:1)*(S.debuffs.includes('wounded')?0.9:1)),deck=[];
+function fight(){if(!S.hunt.started||C)return;const f0=S.hunt.clues.length/CLUES.length,mh0=Math.round(HUNTS[S.active].mon.hp*(f0<0.5?1.4:1)*HPM),pmax=Math.round(maxHp()*(S.player.injuredUntil?0.75:1)*(S.debuffs.includes('wounded')?0.9:1)),deck=[];
  Object.entries(S.cards).forEach(([id,n])=>{const k=Math.min(n,S.deckCfg[id]??n);for(let i=0;i<k;i++)deck.push(id)});
- C={md:HUNTS[S.active].mon,mhp:HUNTS[S.active].mon.hp,mmax:HUNTS[S.active].mon.hp,mb:0,poison:0,php:pmax,pmax,blk:0,en:3,turn:1,draw:shuffle(deck),disc:[],hand:[],log:[`The ${HUNTS[S.active].mon.name} emerges.`],best:0,done:null,reveal:0,deb:[...S.debuffs],gb:S.hs.gear>0};if(C.gb)S.hs.gear--;if(C.deb.length)C.log.unshift('Debuffs: '+C.deb.join(', '));startTurn();render()}
+ C={md:HUNTS[S.active].mon,mhp:mh0,mmax:mh0,mb:0,poison:0,php:pmax,pmax,blk:0,en:3,turn:1,draw:shuffle(deck),disc:[],hand:[],log:[`The ${HUNTS[S.active].mon.name} emerges.`],best:0,done:null,reveal:0,deb:[...S.debuffs],gb:S.hs.gear>0,rs:{i:f0>=0.5||(sk('trk')>=1&&f0>=0.34),w:f0>=1||(sk('trk')>=2&&f0>=0.5)},tgt:'body',parts:{head:0,tail:0},brk:{},exh:[],cancel:false,extra:false,stolen:0};if(C.gb)S.hs.gear--;if(C.deb.length)C.log.unshift('Debuffs: '+C.deb.join(', '));startTurn();render()}
 function drawN(n){while(n-->0){if(!C.draw.length){C.draw=shuffle(C.disc);C.disc=[]}if(!C.draw.length)return;C.hand.push(C.draw.pop())}}
-function startTurn(){const f=C.turn===1;C.en=3-(f&&C.deb.includes('exhausted')?1:0);C.blk=gear('def')+sk('end');C.reveal=0;drawN(5-(f&&C.deb.includes('unfocused')?1:0))}
+function startTurn(){const f=C.turn===1;const carry=Math.floor(C.blk*0.25*sk('end')),ke=C.turn>1?Math.min(C.en,sk('dis')):0;
+ C.en=3+ke-(f&&C.deb.includes('exhausted')?1:0)+(C.php<C.pmax*0.3?2*sk('ls'):0);C.blk=gear('def')+carry;C.reveal=0;C.cancel=false;
+ drawN(6+sk('int')-(f&&C.deb.includes('unfocused')?1:0))}
 const intent=(k=0)=>C.md.int[(C.turn-1+k)%C.md.int.length];
-function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd||cd.c>C.en)return;C.en-=cd.c;C.hand.splice(i,1);C.disc.push(id);
- if(cd.d){const raw=Math.round((cd.d+gear('atk')+sk('str')+(C.gb?2:0))*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1));C.best=Math.max(C.best,raw);let d=raw;if(!cd.pierce&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n}: ${d} damage`);beep(220,.08);floatTxt('-'+d,'dmg')}
- if(cd.b)C.blk+=cd.b;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.reveal)C.reveal=cd.reveal;if(cd.draw)drawN(cd.draw);if(cd.purge){C.deb=[];C.burn=0;C.pois=0;C.log.unshift('Debuffs cleansed')}
+function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd||cd.c>C.en)return;C.en-=cd.c;C.hand.splice(i,1);(cd.exh||id==='stolen'?C.exh:C.disc).push(id);
+ if(cd.d){const base=id==='stolen'?C.stolen:cd.d,P=PARTS[C.tgt],weak=C.md.weak===C.tgt;const raw=Math.round((base+gear('atk')+(C.gb?2:0))*(C.deb.includes('weakened')?0.9:1)*(C.md.hv&&cd.c>=2?C.md.hv:1)*P.m*(weak?1.5:1));C.best=Math.max(C.best,raw);let d=raw;if(!cd.pierce&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${weak?' (weak point!)':''}`);hitPart(P,raw);beep(220,.08);floatTxt('-'+d,'dmg')}
+ if(cd.b)C.blk+=cd.b;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.steal){const it0=intent();C.cancel=true;C.stolen=Math.max(6,(it0.d?dmgOf(it0):0)*(it0.x||1));C.hand.push('stolen');C.log.unshift('You disrupt its attack and steal it!')}if(cd.extra)C.extra=true;if(cd.reveal)C.reveal=cd.reveal;if(cd.draw)drawN(cd.draw);if(cd.purge){C.deb=[];C.burn=0;C.pois=0;C.log.unshift('Debuffs cleansed')}
  if(C.mhp<=0)endFight(true);render()}
 function endTurn(){if(!C||C.done)return;C.disc.push(...C.hand);C.hand=[];C.mb=0;
  if(C.poison>0){const pd=C.poison*(C.md.pm??1);C.mhp=Math.max(0,C.mhp-pd);C.log.unshift(`Poison deals ${pd}`);C.poison--;if(C.mhp<=0){endFight(true);render();return}}
- const it=intent();if(it.b)C.mb+=it.b;
- if(it.d)for(let h=0;h<(it.x||1);h++){let d=it.d;const a=Math.min(C.blk,d);C.blk-=a;d-=a;C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){C.php=Math.max(0,C.php-3);C.log.unshift('Burning: 3 damage');C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){C.php=Math.max(0,C.php-C.pois);C.log.unshift(`Venom: ${C.pois} damage`);C.pois--}
+ if(C.extra){C.extra=false;C.log.unshift('Time bends: extra turn! The monster loses its action.');startTurn();render();return}
+ let it=intent();if(it.tag&&C.brk[it.tag]){C.log.unshift(`${it.k} fails: its ${PARTS[it.tag].n.toLowerCase()} is broken`);it={k:'Staggered'}}if(C.cancel){C.log.unshift('Its attack was stolen!');it={k:'Disrupted'}}if(it.b)C.mb+=it.b;
+ if(it.d)for(let h=0;h<(it.x||1);h++){let d=dmgOf(it);const a=Math.min(C.blk,d);C.blk-=a;d-=a;C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){C.php=Math.max(0,C.php-3);C.log.unshift('Burning: 3 damage');C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){C.php=Math.max(0,C.php-C.pois);C.log.unshift(`Venom: ${C.pois} damage`);C.pois--}
  if(C.php<=0){endFight(false);render();return}C.turn++;startTurn();render()}
 function endFight(win){S.debuffs=[];C.done=win?'win':'lose';C.loot=[];const H=S.hunt,m=S.mon[C.md.id];m.enc++;m.first=m.first||Date.now();
- if(win){const first=m.wins===0;m.wins++;m.firstWin=m.firstWin||Date.now();m.fastest=m.fastest?Math.min(m.fastest,C.turn):C.turn;m.maxDmg=Math.max(m.maxDmg||0,C.best);
+ if(win){S.player.gameUnlocked=false;C.loot.push('Hunting licence spent');const first=m.wins===0;m.wins++;m.firstWin=m.firstWin||Date.now();m.fastest=m.fastest?Math.min(m.fastest,C.turn):C.turn;m.maxDmg=Math.max(m.maxDmg||0,C.best);
   if(C.php===C.pmax)H.flawless=true;
   if(first){addXp(C.md.xp,`Defeated the ${C.md.name}`);S.player.skillPoints++;C.md.cards.forEach(c=>{S.cards[c]=1;C.loot.push('Card: '+CARDS[c].n)})}
-  const today=dayKey(new Date());if(H.lootDay!==today){H.lootDay=today;const n=first?3:1;S.mats[C.md.mat]=(S.mats[C.md.mat]||0)+n;C.loot.push(`${n} ${C.md.matName}`)}else C.loot.push('Materials already collected today');
+  const today=dayKey(new Date());if(H.lootDay!==today){H.lootDay=today;const n=(first?3:1)+Object.keys(C.brk).length;S.mats[C.md.mat]=(S.mats[C.md.mat]||0)+n;C.loot.push(`${n} ${C.md.matName}`)}else C.loot.push('Materials already collected today');
   hlog(`Defeated the ${C.md.name} in ${C.turn} turns`)}
  else{m.losses++;hlog(`Fell to the ${C.md.name} and retreated`)}save()}
 function combatView(){const c=C,it=intent();
  const res=c.done?`<div class="panel"><h2>${c.done==='win'?'Victory!':'Defeated'}</h2><p>${c.done==='win'?'The Thornmaw Stalker falls. '+(c.loot.join(' · ')||''):'You retreat to the village. Nothing is lost; learn from the fight and try again.'}</p><button class="btn gold" data-a="closefight:">Return to the village</button></div>`:'';
- return`<h1>Hunt: ${c.md.name}</h1><div class="grid"><div class="panel"><h2>${c.md.name} ${c.mhp}/${c.mmax}</h2>${bar('boss',c.mhp/c.mmax)}${art(true)}<div>${c.done?'':`<strong>${it.txt}</strong>`}</div>
+ return`<h1>Hunt: ${c.md.name}</h1><div class="grid"><div class="panel"><h2>${c.md.name} ${c.mhp}/${c.mmax}</h2>${bar('boss',c.mhp/c.mmax)}${art(true)}<div>${c.done?'':`<strong>${c.rs.i?intentText(it):'You cannot read its movements. Research it first to anticipate attacks.'}</strong>`}</div>
  ${c.reveal&&!c.done?`<small>Next: ${intent(1).k}, then ${intent(2).k}</small><br>`:''}<small>Block ${c.mb} · Poison ${c.poison}${c.md.pm?' (×'+c.md.pm+' effect)':''}</small></div>
- <div class="panel"><h2>You ${c.php}/${c.pmax}</h2>${bar('hp',c.php/c.pmax)}<div>Energy ${c.en}/3 · Block ${c.blk} · Turn ${c.turn}${c.burn?' · Burning '+c.burn:''}${c.pois?' · Venom '+c.pois:''}</div><small>Draw ${c.draw.length} · Discard ${c.disc.length}${S.player.injuredUntil?' · Injured: −25% HP':''}</small></div></div>${res}
- ${c.done?'':`<div class="panel"><h2>Hand</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${cd.c>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${cd.c}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
+ <div class="panel"><h2>You ${c.php}/${c.pmax}</h2>${bar('hp',c.php/c.pmax)}<div>Energy ${'●'.repeat(Math.max(0,c.en))}${'○'.repeat(Math.max(0,3-c.en))} (${c.en}) · Block ${c.blk} · Turn ${c.turn}${c.burn?' · Burning '+c.burn:''}${c.pois?' · Venom '+c.pois:''}</div><small>Draw ${c.draw.length} · Discard ${c.disc.length}${S.player.injuredUntil?' · Injured: −25% HP':''}</small></div></div>${res}
+ ${c.done?'':`<div class="panel"><h2>Hand</h2><div>Target: ${Object.entries(PARTS).map(([k,P])=>`<button class="btn sm ${c.tgt===k?'gold':'ghost'}" data-a="tgt:${k}" ${c.brk[k]?'disabled':''}>${P.n}${P.thr?` ${c.brk[k]?'✗ broken':Math.min(P.thr,c.parts[k])+'/'+P.thr}`:''}${c.rs.w&&c.md.weak===k?' ★ weak':''}</button>`).join(' ')}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${c.hand.map((id,i)=>{const cd=CARDS[id];return`<button class="parch card" style="width:130px;opacity:${cd.c>c.en?.5:1}" data-a="play:${i}"><strong>${cd.n}</strong><br><small>${cd.t} · cost ${cd.c}</small><br><small>${cd.txt}</small></button>`}).join('')||'<small>No cards left.</small>'}</div>
  <p>${S.hs.stam>0?`<button class="btn" data-a="stam:">Stamina potion (+2 energy) ×${S.hs.stam}</button> `:''}<button class="btn gold" data-a="endturn:">End turn</button> <button class="btn ghost" data-a="retreat:">Retreat</button></p></div>`}
  <div class="panel"><h2>Combat log</h2>${c.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')}</div>`}
 /* ---------- polish: edit form, animations ---------- */
@@ -587,7 +599,7 @@ Object.assign(ITEMS,{cinder_blade:{name:'Cinderfang Blade',slot:'weapon',rarity:
 Object.assign(RECIPES,{cinder_blade:{mat:'cinder_scale',n:5},cinder_mantle:{mat:'cinder_scale',n:6}});
 function floatTxt(t,k){const d=document.createElement('div');d.className='xpfloat '+k;d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),1000)}
 function journalView(){
- if(!S.player.gameUnlocked)return`<h1>Monster journal</h1><div class="panel">Unlock Monster Hunts in the Reward shop to start your bestiary.</div>`;
+ if(!S.player.everUnlocked)return`<h1>Monster journal</h1><div class="panel">Unlock Monster Hunts in the Reward shop to start your bestiary.</div>`;
  const found=m=>!m.locked&&rlevel(m.id)>0;
  const classes=[...new Set(MONS.filter(found).map(m=>m.cls))];
  const chips=['all','found','unknown',...classes].map(c=>`<button class="btn sm ${jf===c?'gold':'ghost'}" data-a="jf:${c}">${{all:'All',found:'Discovered',unknown:'Undiscovered'}[c]||c}</button>`).join(' ');
@@ -641,6 +653,17 @@ function wenNode(){const H=S.hunt;
   {t:'Noted.',act:()=>hlog('Wen blames a giant eel (unverified)')}]}}
 Object.assign(ITEMS,{bog_spear:{name:'Bogwarden Spear',slot:'weapon',rarity:'Epic',lvl:7,hp:5,xp:5,cost:0,atk:7},bog_armour:{name:'Bog-hide Armour',slot:'armour',rarity:'Epic',lvl:7,hp:25,xp:3,cost:0,def:6}});
 Object.assign(RECIPES,{bog_spear:{mat:'bog_hide',n:6},bog_armour:{mat:'bog_hide',n:7}});
+Object.assign(CARDS,{disrupt:{n:'Disrupt',t:'Special',c:2,steal:1,txt:'Cancel its next attack and steal it as a free card this turn.'},
+ adrenaline:{n:'Adrenaline',t:'Utility',c:0,e:2,exh:1,txt:'Sacrifice: removed for the rest of the fight. Gain 2 energy.'},
+ timewarp:{n:'Time Warp',t:'Special',c:2,extra:1,exh:1,txt:'Sacrifice: take an extra turn. The monster skips its action.'},
+ stolen:{n:'Stolen Attack',t:'Special',c:0,d:1,exh:1,txt:'Deal damage equal to the attack you stole.'}});
+const DMGM=1.4,HPM=1.25,dmgOf=it=>Math.round(it.d*DMGM);
+const intentText=it=>`Preparing ${it.k.toLowerCase()}`+(it.d?` (${dmgOf(it)}${it.x?' × '+it.x:''} damage${it.pois?' and venom':''}${it.burn?' and burning':''})`:it.b?` (${it.b} block)`:it.heal?` (heals ${it.heal})`:'');
+const PARTS={head:{n:'Head',m:1,thr:35},body:{n:'Body',m:1},tail:{n:'Tail',m:0.7,thr:30}};
+function hitPart(P,raw){const k=C.tgt;if(!P.thr||C.brk[k])return;C.parts[k]+=raw+4*sk('str');if(C.parts[k]>=P.thr){C.brk[k]=true;C.tgt='body';C.log.unshift(`${P.n} broken!`);toast(`${P.n} broken!`)}}
+INT[2].tag='tail';INT[3].tag='head';HUNTS.thorn.mon.weak='head';
+HUNTS.ember.mon.int[0].tag='head';HUNTS.ember.mon.int[1].tag='tail';HUNTS.ember.mon.int[2].tag='head';HUNTS.ember.mon.weak='tail';
+HUNTS.swamp.mon.int[0].tag='tail';HUNTS.swamp.mon.int[1].tag='head';HUNTS.swamp.mon.int[3].tag='tail';HUNTS.swamp.mon.weak='head';
 const deckSize=()=>Object.entries(S.cards).reduce((a,[id,n])=>a+Math.min(n,S.deckCfg[id]??n),0);
 const deckPanel=()=>`<div class="panel"><h2>Deck (${deckSize()} cards, minimum 8)</h2>${Object.entries(S.cards).filter(([,n])=>n>0).map(([id,n])=>{const cd=CARDS[id],k=Math.min(n,S.deckCfg[id]??n);return`<div class="row"><div class="g"><strong>${cd.n}</strong> <span class="tag">${cd.t} · cost ${cd.c}</span><small>${cd.txt}</small></div><button class="btn sm ghost" data-a="deckdn:${id}">−</button><span>${k}/${n}</span><button class="btn sm ghost" data-a="deckup:${id}">+</button></div>`}).join('')}</div>`;
 {const _hp=V['Hunt Prep'];V['Hunt Prep']=()=>_hp()+deckPanel()}
