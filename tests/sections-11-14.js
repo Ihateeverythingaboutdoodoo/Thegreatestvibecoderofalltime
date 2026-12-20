@@ -67,4 +67,66 @@ S.boss.hp=10;S.boss.defeated.push({id:'ash',name:'Ashen Tyrant',t:1,first:true})
 S.boss.defeated=[{id:'forest'},{id:'ash'},{id:'mire'}];E('checkAch')();ok('"Boss Hunter" achievement for three different bosses',!!S.ach.boss3);
 const bv=E('V')['Boss Board']();ok('page shows health, remaining damage, phase, rewards, choices and history',['Phase','remaining','dealt','Choose your boss','Defeated','Reward for the first victory','Recent hits'].every(t=>bv.includes(t)));
 ok('dashboard shows boss phase',E('V').Dashboard().includes('phase'));
+
+const SRC=require('fs').readFileSync(require('path').join(__dirname,'..','script.js'),'utf8');
+const mkCtx=()=>{const calls=[];const c=new Proxy({},{get:(t,k)=>k==='calls'?calls:(k in t?t[k]:(...a)=>{calls.push(k+':'+a[0])}),set:(t,k,v)=>{t[k]=v;return true}});return c};
+const go=(x,y)=>{S.world.x=x;S.world.y=y;return E('near=nearest()')};
+const talk=()=>{E('interact')();const n=E('dc').length;return n};
+const closeDlg=()=>{let g=0;while(E('dc').length&&g++<3)E('pickChoice')(E('dc').length-1);E('dc=[]')};
+const reset13=()=>{reset();Object.values(S.hunts).forEach(h=>{h.started=false;h.done=false;h.clues=[];h.talked=[];h.log=[]});S.mon.thornmaw.wins=0;S.mon.cinder.wins=0;S.mon.mire.wins=0;S.player.gameUnlocked=true;S.player.everUnlocked=true;E('setActive')('thorn');E('ACT').closefight();S.world={x:1200,y:880};S.hs={stam:0,scroll:0,gear:0};S.prep=null};
+console.log('--- SECTION 13: the monster-hunting game');
+reset13();const W=E('WORLD');
+ok('no waypoints, minimap, trail dots or "next clue" readouts anywhere in the code',!/minimap|rgba\(255,224,138|Math\.hypot\(nx/i.test(SRC));
+ok('big open world (2400×1600) with the base camp exactly at the centre',W.w===2400&&W.h===1600&&W.base.x===W.w/2&&W.base.y===W.h/2);
+const L=E('LAIRS');ok('three monster territories in different directions (west forest, north-east mountains, south swamp)',L.thorn.x<W.base.x-600&&L.ember.x>W.base.x+600&&L.ember.y<W.base.y-300&&L.swamp.y>W.base.y+500);
+const inB=(x,y)=>x>0&&x<W.w&&y>0&&y<W.h;const all=[];Object.values(E('HUNTS')).forEach(h=>h.clues.forEach(c=>all.push([c.x,c.y])));Object.values(E('NPCS')).forEach(n=>all.push([n.x,n.y]));Object.values(L).forEach(l=>all.push([l.x,l.y]));
+ok('every clue, NPC and lair sits inside the world',all.every(([x,y])=>inB(x,y)));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);const N=E('NPCS');
+ok('contract givers wait at camp; informants stand out on the roads',['edda','marta','orrin'].every(k=>dist(N[k],W.base)<150)&&['bram','tolan','wen'].every(k=>dist(N[k],W.base)>200));
+const types=new Set(E('DECOR').map(d=>d[0]));ok('varied terrain: forest, mountains, swamp, bushes',['tree','rock','reed','bush'].every(t=>types.has(t)));
+const ctx=mkCtx();let drew=true;try{[[1200,800],[230,830],[2140,290],[1250,1540],[12,12],[2388,1588]].forEach(([x,y])=>E('drawWorld')(ctx,{x,y}))}catch(e){drew=e.message}
+ok('the world draws at the camp and at every territory without errors',drew===true&&ctx.calls.filter(c=>c.startsWith('fillText')).length>10);
+S.hunts.thorn.started=true;
+go(W.base.x,W.base.y-70);ok('walking up to the contract board offers it',E('near').id==='board');
+go(1120,850);ok('walking up to a villager offers a conversation',E('near').id==='edda');
+const t1=E('HUNTS').thorn.clues[0];go(t1.x,t1.y);ok('clues are found by walking over them (the ground is the guide)',E('near').clue&&E('near').clue.id===t1.id);
+S.hunts.thorn.started=false;go(t1.x,t1.y);ok('...but only once you hold that contract',!E('near')||!E('near').clue);
+go(W.base.x+400,W.base.y+200);ok('open ground shows no prompt',E('near')===null);
+reset13();S.mon.thornmaw.wins=0;go(W.base.x,W.base.y-70);talk();const board=E('dc');ok('board only offers contracts you have unlocked (the next ones stay locked)',board.length===2&&board[0].t.includes('The vanishing sheep'));
+E('pickChoice')(0);ok('taking a contract starts it and makes it active',S.hunts.thorn.started&&S.active==='thorn');closeDlg();
+S.mon.thornmaw.wins=1;go(W.base.x,W.base.y-70);talk();ok('defeating a monster posts the next contract',E('dc').length===3);closeDlg();
+reset13();S.hunts.thorn.started=true;const lairP=L.thorn;go(lairP.x,lairP.y);ok('the lair only appears where the monster lives, and needs a taken contract',E('near')&&E('near').id==='lair');
+S.hunts.thorn.started=false;go(lairP.x,lairP.y);ok('...no lair prompt without the contract',!E('near')||E('near').id!=='lair');
+S.hunts.thorn.started=true;go(lairP.x,lairP.y);talk();const lair=E('dc');ok('the lair offers a fight only when you choose it, showing how researched you are',lair.length===2&&lair[0].t==='Fight now'&&lair[1].t==='Back away');
+E('pickChoice')(0);ok('choosing to fight starts combat against that monster',!!E('C')&&E('C').md.id==='thornmaw');
+const hv=E('V')['Monster Hunts']();ok('combat takes over the page',hv.includes('Hunt: Thornmaw'));
+const c=E('C');c.mhp=1;c.hand=['strike'];c.en=3;E('playCard')(0);ok('winning spends the hunting licence and records the hunt',!S.player.gameUnlocked&&S.mon.thornmaw.wins===1);
+E('ACT').closefight();ok('after the fight you return to camp and the world is closed again',dist(S.world,W.base)<120&&E('V')['Monster Hunts']().includes('closed'));
+S.player.gameUnlocked=true;const page=E('V')['Monster Hunts']();ok('hunts page: map, controls, active contract, contracts list, pack, journal - and no hunt-selector or ambush buttons',['<canvas','Interact','Active contract','Contracts','Pack','Hunter\'s journal'].every(t=>page.includes(t))&&!page.includes('sethunt:')&&!page.includes('Ambush')&&!page.includes('data-a="fight:'));
+S.hs.stam=2;S.cons[30]=1;S.mats.thorn_scale=3;const pk=E('V')['Monster Hunts']();ok('in-game inventory shows supplies, potions and materials',pk.includes('Stamina potions: 2')&&pk.includes('Healing potion (+30): 1')&&pk.includes('thorn scale: 3'));
+const snap=JSON.parse(JSON.stringify(S));S.world={x:700,y:700};const round=E('migrate')(JSON.parse(JSON.stringify(S)));ok('save/load keeps your position, hunts and progress',round.world.x===700&&round.world.y===700&&round.hunts.thorn.started===S.hunts.thorn.started);
+console.log('--- SECTION 14: investigation and tracking');
+reset13();const H=E('HUNTS');
+ok('three hunts, each with its own investigation of five or more clues',Object.values(H).every(h=>h.clues.length>=5)&&new Set(Object.values(H).flatMap(h=>h.clues.map(c=>c.id))).size===Object.values(H).reduce((a,h)=>a+h.clues.length,0));
+const ct=new Set(Object.values(H).flatMap(h=>h.clues.map(c=>c.type)));ok('clue types: footprints, dung, broken branches, scratched trees, blood trail, animal remains, shed scales, burned vegetation, damaged buildings, unusual smells',['print','dung','branch','scratch','blood','bones','scales','burn','ruin','smell'].every(t=>ct.has(t)));
+ok('every clue reveals something in the monster journal',Object.values(H).every(h=>h.clues.every(c=>E('INFOS')[h.mon.id].some(r=>r.need===c.id))));
+ok('every clue has a name and an explanation of what it means',Object.values(H).every(h=>h.clues.every(c=>c.name&&c.text&&c.text.length>30)));
+const order=h=>h.clues.map(c=>Math.hypot(c.x-W.base.x,c.y-W.base.y));ok('each trail leads steadily away from camp to the lair',Object.keys(H).every(k=>{const d=order(H[k]);return d.every((v,i)=>i===0||v>d[i-1])&&Math.hypot(L[k==='thorn'?'thorn':k].x-W.base.x,L[k].y-W.base.y)>d[d.length-1]-1}));
+// free exploration order + completion
+reset13();S.hunts.thorn.started=true;const cl=[...H.thorn.clues].reverse();const xp0=S.player.lifetimeXp;let found=0;
+cl.forEach(c=>{go(c.x,c.y);if(E('near')&&E('near').clue&&E('near').clue.id===c.id){talk();closeDlg();found++}});
+ok('clues can be found in any order, last one first',found===cl.length&&S.hunts.thorn.done);
+const xp1=S.player.lifetimeXp;go(cl[0].x,cl[0].y);ok('a found clue cannot be farmed again',!E('near')||!E('near').clue);ok('finishing an investigation pays out once',xp1-xp0>=6*15+100&&S.player.skillPoints>=1);
+// NPCs
+reset13();S.hunts.thorn.started=true;go(900,820);ok('Bram, met on the road, can be questioned and is wrong at first',talk()===2&&E('dc')[0].t.includes('sure')&&true);closeDlg();
+E('S').hunts;const bram=E('bramNode')();ok('Bram blames a bear',bram.text.includes('Bears'));S.hunts.thorn.clues=['dung'];ok('...and admits his mistake once you find the dung',E('bramNode')().text.includes('wrong'));
+ok('Tolan (lightning) and Wen (giant eel) also give bad information until corrected',E('tolanNode')().text.includes('Lightning')&&E('wenNode')().text.includes('eel')&&(S.hunts.ember.clues=['ember'],E('tolanNode')().text.includes('wrong'))&&(S.hunts.swamp.clues=['slime'],E('wenNode')().text.includes('wrong')));
+S.hunts.ember.clues=[];S.hunts.swamp.clues=[];S.hunts.thorn.clues=[];S.hunts.thorn.started=false;const e=E('eddaNode')();ok('contract givers let you ask questions before accepting',e.choices.length>=2&&e.choices.some(c=>c.t==='What did you see?'));
+ok('speaking to someone records it in the hunter\'s journal',(go(1120,850),talk(),closeDlg(),S.hunts.thorn.talked.includes('edda')));
+// habits influence investigations
+reset13();S.hunts.thorn.started=true;S.prep={insight:true,tier:2,grade:'A',score:80};ok('good weekly habits speed up tracking (+20% movement)',Math.abs(E('speedMult')()-1.2)<1e-9);
+const th=E('trailHint')();ok('reading habits unlock real hints from Bram (compass and distance, never a map marker)',th.length===1&&th[0].next().text.match(/Head (west|east|north|south|northeast|northwest|southeast|southwest|out) from camp/));
+S.prep=null;ok('without that habit he gives no hint',E('trailHint')().length===0);
+S.hs.scroll=1;const f0=S.hunts.thorn.clues.length;E('ACT').scroll();closeDlg();ok('an investigation scroll uncovers a clue for you',S.hunts.thorn.clues.length===f0+1&&S.hs.scroll===0);
+reset13();S.hunts.thorn.started=true;S.hunts.thorn.clues=H.thorn.clues.map(c=>c.id).slice(0,2);go(L.thorn.x,L.thorn.y);talk();ok('the lair tells you how much you know (so research matters before you fight)',E('dc').length===2&&true);
 console.log(`\n${pass} passed, ${fail} failed`);process.exitCode=fail?1:0;

@@ -4,10 +4,10 @@
 - Old saves no longer need migrating. Do not spend effort on legacy-save compatibility.
 - Test quest: any quest named "Iloveclaudexox" (case-insensitive) is detected, set to 5,000,000,000,000 XP, Very Hard, and pays XP on every click. It is excluded from the rings and has no missed-quest damage.
 
-## Playtest problems to fix later (do NOT fix yet)
-1. Remove ALL waypoints: minimap, footprint-dot trail and the "Next: x m" readout.
-2. Open world: the player walks around and stumbles across clues. The art of the map is the only guide.
-3. Main base in the centre of the map. Contracts are taken there; the player then walks out to the prey and researches on the way.
+## Done in Sections 13-14
+- Waypoints, minimap, trail dots and the "Next" readout are gone. The world is a 2400x1600 open map with a camp at its centre; contracts are taken at the board, clues are ground marks you stumble across, lairs are places you walk to.
+
+## Playtest problems still open (planned for Sections 17 and 19)
 4. Combat should be more like Monster Hunter, with per-monster parts:
    - Common parts: Head, Tail, Body. Flying monsters add Wings.
    - Species parts and drops, e.g. Rathalos: shell (head), webbing (wings), scale (body), tail; Diablos: twisted horn (head); Kulu-Ya-Ku: beak and plume.

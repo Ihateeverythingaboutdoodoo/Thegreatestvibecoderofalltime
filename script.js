@@ -43,7 +43,7 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{id:'forest',name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[],log:[],hpById:{},dmgTotal:0},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',hs:{stam:0,scroll:0,gear:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',world:{x:1200,y:880},hs:{stam:0,scroll:0,gear:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let storageOK=true;try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){storageOK=false}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return migrate(defaultState())}}
@@ -277,15 +277,7 @@ Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form d
  <div class="panel"><h2>Backup</h2><button class="btn" data-a="export:">Export JSON</button> <label class="btn ghost" style="display:inline-block">Import JSON<input type="file" accept=".json" id="imp" style="display:none"></label>
  <button class="btn ghost" data-a="reset:">Reset everything</button><p><small>Saves live in this browser only. Private or incognito windows erase them when closed, so export a JSON backup before you leave.</small></p></div>`},
 'Monster Journal'(){return journalView()},
-'Monster Hunts'(){const H=S.hunt;if(C)return combatView();
- if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is closed</h2><p>Buy a hunting licence for ${r.cost} XP. It opens the world for one hunt and is spent when you win, so you'll need to earn another. Your level is not affected. You have ${spendable()} spendable XP.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost} XP</button></div>`}
- return`<h1>Monster hunts</h1><div class="panel">${Object.entries(HUNTS).map(([k,h])=>`<button class="btn sm ${S.active===k?'gold':'ghost'}" data-a="sethunt:${k}" ${!unlocked(k)?'disabled':''}>${h.title}</button> `).join('')}<small>Each contract unlocks after you defeat the previous monster.</small></div><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas>
- <div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
- <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button> <button class="btn gold" data-a="act:">Interact</button></span></div></div>
- <div class="grid"><div class="panel"><h2>Contract: ${HUNTS[S.active].title}</h2>${H.done?`<p>Complete. ${HUNTS[S.active].done}</p><button class="btn gold" data-a="fight:">Hunt the ${HUNTS[S.active].mon.name}</button>`:H.started?`<p>Follow the trail and gather every clue. Research reveals its moves and weak point; fighting blind means a tougher monster.</p><button class="btn ghost" data-a="fight:">Ambush it now (${Math.round(S.hunt.clues.length/CLUES.length*100)}% researched)</button>`:`<p>Speak to ${HUNTS[S.active].giver}.</p>`}
- ${S.hs.scroll>0&&H.started&&!H.done?`<button class="btn sm" data-a="scroll:">Read investigation scroll ×${S.hs.scroll}</button>`:''}<div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
- ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong><small>${c.text}</small></div></div>`).join('')}</div>
- <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins in the village.</small>'}</div></div>`},
+'Monster Hunts'(){return huntsView()},
 Health(){const p=S.player,rested=p.lastRest===dayKey(new Date());
  const pots=Object.entries(S.cons).filter(([,n])=>n>0);
  return`<h1>Health</h1><div class="grid"><div class="panel"><h2>${p.hp}/${maxHp()} HP</h2>${bar('hp',p.hp/maxHp())}
@@ -318,7 +310,7 @@ const ACT={
  deckup:id=>{const c=S.deckCfg[id]??S.cards[id];S.deckCfg[id]=Math.min(S.cards[id],c+1);save();render()},
  deckdn:id=>{if(deckSize()<=8){toast('A deck needs at least 8 cards','bad');return}const c=S.deckCfg[id]??S.cards[id];S.deckCfg[id]=Math.max(0,c-1);save();render()},
  tgt:k=>{if(C&&!C.done&&PARTS[k]&&!C.brk[k]){C.tgt=k;render()}},
- fight:()=>fight(),play:i=>playCard(+i),endturn:()=>endTurn(),retreat:()=>{C=null;render()},closefight:()=>{C=null;render()},
+ fight:()=>fight(),play:i=>playCard(+i),endturn:()=>endTurn(),retreat:()=>{C=null;render()},closefight:()=>{if(C&&C.done)Object.assign(S.world,{x:WORLD.base.x,y:WORLD.base.y+90});C=null;save();render()},
  rest:()=>{const t=dayKey(new Date());if(S.player.lastRest===t)return;S.player.lastRest=t;heal(Math.ceil(maxHp()*0.1));S.effects.push({kind:'rested',until:Date.now()+12*36e5});recoverCheck();toast('You rest and feel better.');save();render()},
  usepot:a=>{if(!S.cons[a])return;S.cons[a]--;heal(+a);recoverCheck();save();render()},
  editq:id=>{editId=id;render();scrollTo(0,0)},
@@ -428,17 +420,16 @@ let CLUES=[
  {id:'dung',x:740,y:170,need:'scratch',name:'Dung',text:'Full of wool and bone fragments. A meat-eater, feeding on livestock. Not a bear.'},
  {id:'remains',x:850,y:290,need:'dung',name:'Animal remains',text:'A sheep bitten clean through. Powerful jaws, and it kills where it hunts.'},
  {id:'nest',x:940,y:200,need:'remains',name:'Nesting hollow',text:'Flattened bracken and shed thorny scales. This is the den of the Thornmaw Stalker.'}];
-const TREES=(()=>{let s=7;const r=()=>(s=s*16807%2147483647)/2147483647,a=[];for(let i=0;i<70;i++)a.push([400+r()*600,20+r()*320]);return a})();
 const hlog=t=>{S.hunt.log.unshift({t:Date.now(),text:t});save()};
-const avail=c=>S.hunt.started&&!S.hunt.clues.includes(c.id)&&(!c.need||S.hunt.clues.includes(c.need));
+const avail=c=>S.hunt.started&&!S.hunt.clues.includes(c.id);
 const bye=t=>({text:t,choices:[{t:'Continue'}]});
-function eddaNode(){const H=S.hunt;
+function eddaNode(){const H=S.hunts.thorn;
  if(H.done)return bye('The Stalker has a name now, thanks to you. My sheep sleep soundly.');
- if(H.started)return bye('Follow the tracks east, past the well. Be careful out there.');
+ if(H.started)return bye('Follow the west road into the Westwood and watch the ground. Be careful out there.');
  return{text:'Three nights, six sheep gone. Will you look into it?',choices:[
-  {t:"I'll investigate.",act:()=>{H.started=true;hlog("Accepted Edda's contract: the vanishing sheep")},next:()=>bye('Thank you. Start with the mud east of the village.')},
+  {t:"I'll investigate.",act:()=>{H.started=true;setActive('thorn');hlog("Accepted Edda's contract: the vanishing sheep")},next:()=>bye('Thank you. Take the west road out of camp and watch the ground as you go.')},
   {t:'What did you see?',next:()=>({text:'Heavy thuds at night on the east road. The dogs would not bark.',choices:[{t:'Back',next:eddaNode}]})}]}}
-function bramNode(){const H=S.hunt;
+function bramNode(){const H=S.hunts.thorn;
  if(H.clues.includes('dung'))return bye('Wool in the dung? Not a bear, then. I was wrong, lad.');
  return{text:'Bears, I say. Bears take sheep.',choices:[
   {t:'Are you sure?',next:()=>bye('Hm. Bears do not snap branches four metres up. Trust the tracks over my guess.')},
@@ -446,34 +437,13 @@ function bramNode(){const H=S.hunt;
 function say(node,who){dc=node.choices;const d=$('#dlg');if(!d)return;d.style.display='block';d.innerHTML=`<p>${who?`<strong>${who}:</strong> `:''}${esc(node.text)}</p>`+dc.map((c,i)=>`<button class="btn sm" data-a="dlg:${i}">${esc(c.t)}</button> `).join('')}
 function pickChoice(i){const c=dc[i];if(!c)return;c.act?.();const who=near&&NPCS[near.id]?NPCS[near.id].n:'';if(c.next){say(c.next(),who)}else{dc=[];$('#dlg').style.display='none'}save();render2()}
 const render2=()=>{if(page==='Monster Hunts'&&!dc.length)render()};
-function interact(){if(dc.length||!near)return;const H=S.hunt;
+function interact(){if(dc.length||!near)return;if(near.node){say(near.node(),near.who||'');return}const H=S.hunt;
  if(NPCS[near.id]){if(!H.talked.includes(near.id)){H.talked.push(near.id);hlog(`Met ${NPCS[near.id].n}`)}say(NPCS[near.id].node(),NPCS[near.id].n);return}
  const c=near.clue;H.clues.push(c.id);H.times=H.times||{};H.times[c.id]=Date.now();addXp(15,`Clue: ${c.name}`);hlog(`Found: ${c.name}`);
  say({text:`${c.name}: ${c.text}`,choices:[{t:'Continue'}]},'');
  if(H.clues.length===CLUES.length&&!H.done){H.done=true;S.player.skillPoints++;addXp(100,'Investigation complete');hlog(`Investigation complete: the beast is a ${HUNTS[S.active].mon.name}`);toast('Investigation complete! +1 skill point')}
  save()}
 function stopGame(){cancelAnimationFrame(raf);raf=0}
-function startGame(){if(!S.player.gameUnlocked)return;const cv=$('#cv');if(!cv)return;const ctx=cv.getContext('2d'),H=S.hunt;dc=[];let last=performance.now();
- const loop=t=>{if(!document.body.contains(cv))return;const dt=Math.min(.05,(t-last)/1000);last=t;
-  if(!dc.length){const dx=(keys.ArrowRight||keys.d||keys.R?1:0)-(keys.ArrowLeft||keys.a||keys.L?1:0),dy=(keys.ArrowDown||keys.s||keys.D?1:0)-(keys.ArrowUp||keys.w||keys.U?1:0),m=Math.hypot(dx,dy)||1;
-   H.x=cl(H.x+dx/m*150*speedMult()*dt,10,990);H.y=cl(H.y+dy/m*150*speedMult()*dt,20,340)}
-  near=null;let bd=45;for(const[id,n]of Object.entries(NPCS)){const d=Math.hypot(n.x-H.x,n.y-H.y);if(d<bd){bd=d;near={id}}}
-  CLUES.forEach(c=>{const d=Math.hypot(c.x-H.x,c.y-H.y);if(avail(c)&&d<bd){bd=d;near={id:c.id,clue:c}}});
-  const h=$('#hint');if(h)h.textContent=dc.length?'':near?(NPCS[near.id]?`Press E to talk to ${NPCS[near.id].n}`:'Press E to investigate'):(H.started?'':'Find Edda in the village.');
-  draw(ctx,H);raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
-function draw(g,H){const cam=cl(H.x-320,0,360);g.save();g.clearRect(0,0,640,360);g.translate(-cam,0);
- g.fillStyle=HUNTS[S.active].bg[0];g.fillRect(0,0,380,360);g.fillStyle=HUNTS[S.active].bg[1];g.fillRect(380,0,640,360);
- g.fillStyle='#5a4632';[[50,50,90,60],[240,30,100,60],[60,250,90,60]].forEach(r=>g.fillRect(...r));g.fillStyle='#3a3a44';g.beginPath();g.arc(300,210,14,0,7);g.fill();
- g.fillStyle=HUNTS[S.active].bg[2];TREES.forEach(([x,y])=>{g.beginPath();g.arc(x,y,16,0,7);g.fill()});
- CLUES.forEach(c=>{if(H.clues.includes(c.id)){g.fillStyle='#5fbf8a';g.fillRect(c.x-5,c.y-5,10,10)}else if(avail(c)){g.fillStyle='#ffe08a';g.beginPath();g.arc(c.x,c.y,6+Math.sin(Date.now()/200)*2,0,7);g.fill()}});
- g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';g.fillText(n.n,n.x,n.y-16)});
- const nx=CLUES.find(avail);
- if(nx){const lc=[...CLUES].reverse().find(c=>H.clues.includes(c.id)),sx=lc?lc.x:250,sy=lc?lc.y:200;g.fillStyle='rgba(255,224,138,.4)';for(let i=1;i<=6;i++){const t=i/7;g.beginPath();g.arc(sx+(nx.x-sx)*t,sy+(nx.y-sy)*t+Math.sin(i*1.7)*6,3,0,7);g.fill()}}
- g.fillStyle='#e8e4d8';g.beginPath();g.arc(H.x,H.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(H.x+8,H.y-12,3,16);g.restore();
- g.fillStyle='rgba(10,10,15,.75)';g.fillRect(500,8,132,44);g.strokeStyle='#3a3550';g.strokeRect(500,8,132,44);
- const mx=x=>504+x/1020*124,my=y=>12+y/360*36,dot=(x,y,c,r)=>{g.fillStyle=c;g.fillRect(mx(x)-r,my(y)-r,r*2,r*2)};
- Object.values(NPCS).forEach(n=>dot(n.x,n.y,n.c,2));CLUES.forEach(c=>{if(H.clues.includes(c.id))dot(c.x,c.y,'#5fbf8a',2)});
- if(nx){dot(nx.x,nx.y,'#ffe08a',3);g.fillStyle='#ffe08a';g.textAlign='right';g.fillText(`Next: ${Math.round(Math.hypot(nx.x-H.x,nx.y-H.y)/10)} m ${nx.x>H.x?'→':'←'}`,626,66)}dot(H.x,H.y,'#fff',2)}
 addEventListener('keydown',e=>{if(page!=='Monster Hunts'||!S.player.gameUnlocked||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
  if(e.key.startsWith('Arrow')||e.key===' ')e.preventDefault();keys[e.key]=true;if(e.key==='e'||e.key===' ')interact()});
 addEventListener('keyup',e=>{delete keys[e.key]});
@@ -543,7 +513,7 @@ function endFight(win){S.debuffs=[];C.done=win?'win':'lose';C.loot=[];const H=S.
   hlog(`Defeated the ${C.md.name} in ${C.turn} turns`)}
  else{m.losses++;hlog(`Fell to the ${C.md.name} and retreated`)}save()}
 function combatView(){const c=C,it=intent();
- const res=c.done?`<div class="panel"><h2>${c.done==='win'?'Victory!':'Defeated'}</h2><p>${c.done==='win'?'The Thornmaw Stalker falls. '+(c.loot.join(' · ')||''):'You retreat to the village. Nothing is lost; learn from the fight and try again.'}</p><button class="btn gold" data-a="closefight:">Return to the village</button></div>`:'';
+ const res=c.done?`<div class="panel"><h2>${c.done==='win'?'Victory!':'Defeated'}</h2><p>${c.done==='win'?'The Thornmaw Stalker falls. '+(c.loot.join(' · ')||''):'You retreat to camp. Nothing is lost; learn from the fight and try again.'}</p><button class="btn gold" data-a="closefight:">Return to camp</button></div>`:'';
  return`<h1>Hunt: ${c.md.name}</h1><div class="grid"><div class="panel"><h2>${c.md.name} ${c.mhp}/${c.mmax}</h2>${bar('boss',c.mhp/c.mmax)}${art(true)}<div>${c.done?'':`<strong>${c.rs.i?intentText(it):'You cannot read its movements. Research it first to anticipate attacks.'}</strong>`}</div>
  ${c.reveal&&!c.done?`<small>Next: ${intent(1).k}, then ${intent(2).k}</small><br>`:''}<small>Block ${c.mb} · Poison ${c.poison}${c.md.pm?' (×'+c.md.pm+' effect)':''}</small></div>
  <div class="panel"><h2>You ${c.php}/${c.pmax}</h2>${bar('hp',c.php/c.pmax)}<div>Energy ${'●'.repeat(Math.max(0,c.en))}${'○'.repeat(Math.max(0,3-c.en))} (${c.en}) · Block ${c.blk} · Turn ${c.turn}${c.burn?' · Burning '+c.burn:''}${c.pois?' · Venom '+c.pois:''}</div><small>Draw ${c.draw.length} · Discard ${c.disc.length}${S.player.injuredUntil?' · Injured: −25% HP':''}</small></div></div>${res}
@@ -576,7 +546,6 @@ const rank=()=>{const l=levelInfo().level;return l>=15?'Master Hunter':l>=10?'Ve
 const speedMult=()=>1+0.1*((S.prep&&S.prep.tier)||0);
 let actx=null;function beep(f,d){if(!S.settings.sound)return;try{const A=globalThis.AudioContext||globalThis.webkitAudioContext;actx=actx||new A();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}
 const DEBTXT={exhausted:'Exhausted: 1 less energy on the first turn',weakened:'Weakened: deal 10% less damage',unfocused:'Unfocused: draw 1 fewer card at the start',wounded:'Wounded: start with 10% less HP'};
-function trailHint(){if(!(S.prep&&S.prep.insight))return[];const c=CLUES.find(avail);return c?[{t:'Ask about the trail',next:()=>bye(`Your studies paid off, lad. Look ${c.x<380?'along the village road':'in the eastern forest, roughly '+Math.round(c.x-380)+' paces past the treeline'} for the ${c.name.toLowerCase()}.`)}]:[]}
 function weekStats(start){const d0=new Date(start+'T00:00'),days=[];for(let i=0;i<7;i++){const d=new Date(d0);d.setDate(d.getDate()+i);days.push(dayKey(d))}
  const inW=k=>k>=days[0]&&k<=days[6],cs=S.completions.filter(c=>inW(c.day)),tag=t=>cs.filter(c=>c.tag===t).length;
  const dn=S.quests.filter(q=>q.category==='daily'&&!q.archived).length;let fullDays=0;if(dn)days.forEach(k=>{if(cs.filter(c=>c.day===k&&c.cat==='daily').length>=dn)fullDays++});
@@ -619,10 +588,10 @@ const INFOS={thornmaw:INFOS_T,cinder:[
  {sec:'General',label:'Habitat',need:'ember',text:'The ashen mountains above the village.'},
  {sec:'Weaknesses',label:'Weak points',need:'hunt',text:'Venom is twice as effective against it.'},
  {sec:'Weaknesses',label:'Resistances',need:'hunt',text:'Its fire breath leaves you burning. Clear Mind cures it.'}]};
-const HUNTS={thorn:{title:'The vanishing sheep',giver:'Edda in the village',bg:['#2d3a2a','#17261e','#0e3a24'],clues:CLUES,npcs:NPCS,
+const HUNTS={thorn:{title:'The vanishing sheep',giver:'Edda at the base camp',bg:['#2d3a2a','#17261e','#0e3a24'],clues:CLUES,npcs:NPCS,
   done:'The creature is a Thornmaw Stalker: a heavy two-legged predator nesting in the eastern forest. Fight it to learn its weaknesses.',
   mon:{id:'thornmaw',name:'Thornmaw Stalker',hp:130,int:INT,mat:'thorn_scale',matName:'thorn scales',xp:150,cards:['enduring','analytical']}},
- ember:{title:'Fire on the ridge',giver:'Marta in the village',bg:['#3a2f2a','#2a1d1a','#4a2a1a'],
+ ember:{title:'Fire on the ridge',giver:'Marta at the base camp',bg:['#3a2f2a','#2a1d1a','#4a2a1a'],
   clues:[{id:'scorch',x:330,y:250,name:'Burned vegetation',text:'A long blackened stripe of grass. Something breathes fire as it flies.'},
    {id:'ember',x:520,y:150,need:'scorch',name:'Melted rock',text:'Slag has run down the boulders. The heat here could melt stone.'},
    {id:'bones',x:640,y:290,need:'ember',name:'Charred remains',text:'Livestock bones cooked through. It roasts its prey from the air.'},
@@ -632,14 +601,14 @@ const HUNTS={thorn:{title:'The vanishing sheep',giver:'Edda in the village',bg:[
   done:'The creature is a Cinderback Wyrm: a fire-breathing flier lairing in the ashen mountains. Fight it to learn its weaknesses.',
   mon:{id:'cinder',name:'Cinderback Wyrm',hp:140,int:[{k:'Fang bite',d:10,txt:'Preparing a bite (10 damage)'},{k:'Wing buffet',d:6,x:2,txt:'Preparing a wing buffet (2 × 6 damage)'},{k:'Fire breath',d:14,burn:2,txt:'Inhaling for fire breath (14 damage and burning)'},{k:'Coil',b:14,txt:'Preparing defence (14 block)'}],
    mat:'cinder_scale',matName:'cinder scales',xp:200,cards:['riposte','cleave'],pm:2}}};
-function setActive(id){const h=HUNTS[id]||HUNTS.thorn;S.active=HUNTS[id]?id:'thorn';CLUES=h.clues;NPCS=h.npcs;S.hunt=S.hunts[S.active]}
-function martaNode(){const H=S.hunt;
+function setActive(id){const h=HUNTS[id]||HUNTS.thorn;S.active=HUNTS[id]?id:'thorn';CLUES=h.clues;S.hunt=S.hunts[S.active]}
+function martaNode(){const H=S.hunts.ember;
  if(H.done)return bye('The ridge is quiet now. Thank you, hunter.');
- if(H.started)return bye('The fire comes from the mountains to the east. Follow the burned ground.');
+ if(H.started)return bye('The fire comes from the ridge to the north-east. Follow the burned ground.');
  return{text:'Two barns burned last week, and a flock with them. Something is setting the ridge alight.',choices:[
-  {t:"I'll investigate.",act:()=>{H.started=true;hlog("Accepted Marta's contract: fire on the ridge")},next:()=>bye('Start with the scorched grass past the village.')},
+  {t:"I'll investigate.",act:()=>{H.started=true;setActive('ember');hlog("Accepted Marta's contract: fire on the ridge")},next:()=>bye('Take the north-east road toward the ridge. Look for burned ground.')},
   {t:'What did you see?',next:()=>({text:'A shadow over the moon, then a roar like a furnace.',choices:[{t:'Back',next:martaNode}]})}]}}
-function tolanNode(){const H=S.hunt;
+function tolanNode(){const H=S.hunts.ember;
  if(H.clues.includes('ember'))return bye('Melted rock? Lightning cannot do that. I was wrong, hunter.');
  return{text:'Lightning, I tell you. A storm-spirit is striking the ridge.',choices:[
   {t:'Are you sure?',next:()=>bye('Hm. Lightning does not leave a stripe of burned grass. Check the ground yourself.')},
@@ -661,14 +630,14 @@ function journalView(){
   const d=t=>t?new Date(t).toLocaleDateString():'never',first=st.first||(H.times||{})[HD.clues[0].id];
   entry=`<div class="parch"><h2>${m.name}</h2><div class="grid" style="grid-template-columns:140px 1fr"><div>${art(true)}</div><div>${m.cls} · ${m.rarity} · Threat ${m.threat}/5 · ${H.clues.includes(hab)?m.habitat:'Habitat unknown'}<br>Research level ${lv}: ${RNAMES[lv]}${bar('xp',lv/5)}<small>Levels 4 and 5 need successful hunts. Info known: ${shown.length}/${INF.length}</small></div></div>
   ${['General','Physical','Behaviour','Weaknesses'].map(sec).join('')}
-  <h3>Evidence</h3>${HD.clues.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong> <small>${c.x<380?'Village road':HD.title} · found ${d((H.times||{})[c.id])}<br>${c.text}<br>Reveals: ${INF.filter(r=>r.need===c.id).map(r=>r.label).join(', ')||'general knowledge'}</small></div></div>`).join('')||'<small>No evidence yet.</small>'}
+  <h3>Evidence</h3>${HD.clues.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${c.name}</strong> <small>${HD.region} · found ${d((H.times||{})[c.id])}<br>${c.text}<br>Reveals: ${INF.filter(r=>r.need===c.id).map(r=>r.label).join(', ')||'general knowledge'}</small></div></div>`).join('')||'<small>No evidence yet.</small>'}
   <h3>Hunting history</h3><div>Encounters: ${st.enc} · Victories: ${st.wins} · Defeats: ${st.losses}</div><div>First encounter: ${d(first)} · First victory: ${d(st.firstWin)}</div><div>Fastest defeat: ${st.fastest?st.fastest+' turns':'none'} · Highest damage: ${st.maxDmg||0}</div>
   <h3>Materials and crafting</h3>${Object.entries(RECIPES).filter(([,r])=>r.mat===HD.mon.mat).map(([id,r])=>`<div>${ITEMS[id].name}: ${r.n} ${HD.mon.matName} (you have ${S.mats[r.mat]||0}) · ${S.inv.includes(id)?'crafted':'craft in Equipment'}</div>`).join('')}<small>${HD.mon.matName} drop from a successful hunt.</small></div>`}
  const rw=JR.map(r=>`<div class="row"><div class="g"><strong>${S.jr[r.id]?'✔ ':''}${r.name}</strong><small>${r.desc} · ${r.xp} XP${r.sp?' + skill point':''}</small></div></div>`).join('');
  return`<h1>Monster journal</h1><div class="panel">${chips}</div><div class="grid">${cards}</div>${entry}<div class="panel"><h2>Journal rewards</h2>${rw}</div>`}
 const unlocked=k=>!HUNTS[k].req||S.mon[HUNTS[k].req].wins>0;
 HUNTS.ember.req='thornmaw';
-HUNTS.swamp={title:'The missing fishermen',giver:'Orrin by the water',req:'cinder',bg:['#26302a','#1b2a2a','#1f3d33'],
+HUNTS.swamp={title:'The missing fishermen',giver:'Orrin at the base camp',req:'cinder',bg:['#26302a','#1b2a2a','#1f3d33'],
  clues:[{id:'ripples',x:330,y:250,name:'Disturbed water',text:'Huge ripples spread in a still pool with no wind. Something very large lies beneath.'},
   {id:'slime',x:520,y:150,need:'ripples',name:'Slime trail',text:'A toxic green slime coats the reeds. It marks the pools as its own.'},
   {id:'drowned',x:640,y:290,need:'slime',name:'Drowned livestock',text:'Cattle with no bites, only bruises. It drags prey under and drowns it.'},
@@ -689,13 +658,13 @@ INFOS.mire=[
  {sec:'General',label:'Habitat',need:'slime',text:'The Mirewood swamp.'},
  {sec:'Weaknesses',label:'Weak points',need:'hunt',text:'Heavy blows hurt it: cards costing 2 or more deal 25% extra damage.'},
  {sec:'Weaknesses',label:'Resistances',need:'hunt',text:'Immune to poison, and it regenerates. Burst it down.'}];
-function orrinNode(){const H=S.hunt;
+function orrinNode(){const H=S.hunts.swamp;
  if(H.done)return bye('The pools are calm again. You have our thanks.');
  if(H.started)return bye('Check the still pools past the reeds. Do not wade in.');
  return{text:'Three fishermen walked into the Mirewood and never came back. Will you find out why?',choices:[
-  {t:"I'll investigate.",act:()=>{H.started=true;hlog("Accepted Orrin's contract: the missing fishermen")},next:()=>bye('Start with the pools beyond the old landing.')},
+  {t:"I'll investigate.",act:()=>{H.started=true;setActive('swamp');hlog("Accepted Orrin's contract: the missing fishermen")},next:()=>bye('Take the south road to the Mirewood. Watch for disturbed water.')},
   {t:'What happened?',next:()=>({text:'Their boat drifted back empty, nets torn.',choices:[{t:'Back',next:orrinNode}]})}]}}
-function wenNode(){const H=S.hunt;
+function wenNode(){const H=S.hunts.swamp;
  if(H.clues.includes('slime'))return bye('Slime like that is no eel. I was wrong.');
  return{text:'A giant eel, surely. They wander in from the river.',choices:[
   {t:'Are you sure?',next:()=>bye('Hm. Eels do not leave toxic slime on the reeds. Look at the plants.')},
@@ -905,6 +874,93 @@ function bossView(){const b=bossDef(),B=S.boss,ph=bossPhase(),pct=Math.round(B.h
  <div class="grid"><div class="panel"><h2>Recent hits</h2>${B.log.slice(0,10).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Complete quests to strike the boss.</small>'}</div>
  <div class="panel"><h2>Defeated</h2>${B.defeated.slice().reverse().map(d=>`<div class="row"><div class="g">${esc(d.name)}<small>${new Date(d.t).toLocaleDateString()}${d.first?' · first victory':' · rematch'}</small></div></div>`).join('')||'<small>None yet.</small>'}</div></div>`}
 {const a=ACH.find(x=>x.id==='boss1');ACH.push({id:'boss3',icon:'⚜',name:'Boss Hunter',desc:'Defeat three different bosses',xp:400,sp:2,cat:'Hunting',p:()=>[new Set(S.boss.defeated.map(d=>d.id)).size,3]})}
+/* ---------- Sections 13-14: open world, base camp, investigation ---------- */
+const WORLD={w:2400,h:1600,base:{x:1200,y:800}};
+const POS={prints:[1010,800,'print'],branches:[850,700,'branch'],scratch:[690,870,'scratch'],dung:[560,770,'dung'],remains:[430,880,'blood'],nest:[330,830,'scales'],
+ scorch:[1380,700,'burn'],ember:[1650,545,'ruin'],bones:[1810,440,'bones'],scales:[1950,360,'scales'],roost:[2050,320,'smell'],
+ ripples:[1190,1000,'ripple'],slime:[1290,1150,'slime'],drowned:[1210,1280,'bones'],shed:[1300,1390,'hide'],burrow:[1240,1470,'den']};
+Object.values(HUNTS).forEach(h=>h.clues.forEach(c=>{const p=POS[c.id];c.x=p[0];c.y=p[1];c.type=p[2]}));
+Object.assign(HUNTS.thorn.clues.find(c=>c.id==='remains'),{name:'Blood trail and remains',text:'A dark blood trail leads to a half-eaten sheep, bitten clean through. Powerful jaws, and it kills where it hunts.'});
+Object.assign(HUNTS.ember.clues.find(c=>c.id==='ember'),{name:'Burned barn',text:'An abandoned barn, roof collapsed and nails melted by heat. Something breathed fire on it from above.'});
+Object.assign(HUNTS.ember.clues.find(c=>c.id==='roost'),{name:'Sulphur smell',text:'A sharp sulphur stench drifts from a warm cave mouth wide enough for a great wyrm. This is its lair.'});
+Object.assign(HUNTS.swamp.clues.find(c=>c.id==='slime'),{name:'Acrid slime trail',text:'A toxic green slime coats the reeds and stings the nose. It marks the pools as its own.'});
+HUNTS.thorn.region='The Westwood';HUNTS.ember.region='The Ashen Ridge';HUNTS.swamp.region='The Mirewood';
+const LAIRS={thorn:{x:230,y:830},ember:{x:2140,y:290},swamp:{x:1250,y:1540}};
+const NPCPOS={edda:[1120,850],marta:[1280,850],orrin:[1200,900],bram:[900,820],tolan:[1500,665],wen:[1190,1060]};
+NPCS=Object.assign({},HUNTS.thorn.npcs,HUNTS.ember.npcs,HUNTS.swamp.npcs);
+Object.entries(NPCPOS).forEach(([k,p])=>{NPCS[k].x=p[0];NPCS[k].y=p[1]});
+const ROADS=[[[1200,800],[1000,800],[850,780],[700,860],[520,860],[330,830],[230,830]],[[1200,800],[1380,700],[1650,540],[1810,440],[1950,360],[2140,290]],[[1200,800],[1190,1000],[1290,1150],[1210,1280],[1300,1390],[1250,1540]]];
+const DECOR=(()=>{let q=11;const r=()=>(q=q*16807%2147483647)/2147483647,a=[];
+ const ell=(cx,cy,rx,ry,n,t)=>{for(let i=0;i<n;i++){const an=r()*6.283,rr=Math.sqrt(r()),x=cx+Math.cos(an)*rx*rr,y=cy+Math.sin(an)*ry*rr;if(Math.hypot(x-1200,y-800)>190)a.push([t,x,y,r()])}};
+ ell(520,820,470,410,170,'tree');ell(1950,420,490,370,90,'rock');ell(1250,1330,500,320,70,'reed');ell(1200,800,1100,740,60,'bush');return a})();
+function trailHint(){if(!(S.prep&&S.prep.insight))return[];const c=CLUES.find(avail);if(!c)return[];
+ const dx=c.x-WORLD.base.x,dy=c.y-WORLD.base.y,dir=(Math.abs(dy)>Math.abs(dx)*.6?(dy<0?'north':'south'):'')+(Math.abs(dx)>Math.abs(dy)*.6?(dx<0?'west':'east'):''),d=Math.round(Math.hypot(dx,dy)/10);
+ return[{t:'Ask about the trail',next:()=>bye(`Your studies paid off, lad. Head ${dir||'out'} from camp, roughly ${d} paces, and watch the ground.`)}]}
+function boardNode(){const open=Object.entries(HUNTS).filter(([k])=>unlocked(k)),locked=Object.entries(HUNTS).filter(([k])=>!unlocked(k));
+ return{text:'The contract board is pinned with notices. '+(locked.length?locked.map(([,h])=>`"${h.title}" is not yet posted.`).join(' '):''),choices:[...open.map(([k,h])=>{const hs=S.hunts[k];
+  return{t:`${h.title}${hs.done?' (investigated)':hs.started?' (active)':''}`,act:()=>{hs.started=true;setActive(k);hlog('Took the contract: '+h.title)},next:()=>bye(`Contract taken: ${h.title}. ${h.dir} Walk out and watch the ground.`)}}),{t:'Leave'}]}}
+HUNTS.thorn.dir='The trouble is west of camp.';HUNTS.ember.dir='The trouble is north-east, up toward the ridge.';HUNTS.swamp.dir='The trouble is south, in the Mirewood.';
+function lairNode(k){const H=S.hunts[k],h=HUNTS[k],f=Math.round(H.clues.length/h.clues.length*100);
+ if(S.active!==k||!H.started)return bye('Something large lairs here. Take its contract at the camp board before you go further.');
+ return{text:`You stand at ${h.mon.name==='Thornmaw Stalker'?'a thorn-choked hollow':h.mon.name==='Cinderback Wyrm'?'a smouldering cave mouth':'a mud den'}. You have researched ${f}% of what there is to learn. ${f>=100?'You know its weak point.':f>=50?'You can read its movements.':'You cannot read its movements yet.'}`,choices:[{t:'Fight now',act:()=>{setActive(k);fight()}},{t:'Back away'}]}}
+function nearest(){const W=S.world;let best=null,bd=1e9;const test=(e,r)=>{const d=Math.hypot(e.x-W.x,e.y-W.y);if(d<r&&d<bd){bd=d;best=e}};
+ Object.entries(NPCS).forEach(([id,n])=>test({id,x:n.x,y:n.y,prompt:'E: talk to '+n.n},50));
+ test({id:'board',x:WORLD.base.x,y:WORLD.base.y-70,node:boardNode,who:'Contract board',prompt:'E: read the contract board'},60);
+ CLUES.forEach(c=>{if(avail(c))test({id:c.id,x:c.x,y:c.y,clue:c,prompt:'E: investigate'},46)});
+ const L=LAIRS[S.active];if(S.hunt.started&&L)test({id:'lair',x:L.x,y:L.y,node:()=>lairNode(S.active),who:'',prompt:'E: look into the lair'},80);
+ return best}
+function startGame(){if(!S.player.gameUnlocked)return;const cv=$('#cv');if(!cv)return;const g=cv.getContext('2d');dc=[];let last=performance.now();
+ const loop=t=>{if(!document.body.contains(cv))return;const dt=Math.min(.05,(t-last)/1000),W=S.world;
+  if(!dc.length){const dx=(keys.ArrowRight||keys.d||keys.R?1:0)-(keys.ArrowLeft||keys.a||keys.L?1:0),dy=(keys.ArrowDown||keys.s||keys.D?1:0)-(keys.ArrowUp||keys.w||keys.U?1:0),mm=Math.hypot(dx,dy)||1;
+   W.x=cl(W.x+dx/mm*150*speedMult()*dt,12,WORLD.w-12);W.y=cl(W.y+dy/mm*150*speedMult()*dt,12,WORLD.h-12)}
+  near=nearest();const h=$('#hint');if(h)h.textContent=dc.length?'':near?near.prompt:'';
+  drawWorld(g,W);raf=requestAnimationFrame(loop)};raf=requestAnimationFrame(loop)}
+function decal(g,c,found){const x=c.x,y=c.y;g.save();g.globalAlpha=found?.5:.95;
+ switch(c.type){
+  case'print':g.fillStyle='#2a2216';[[-14,-8],[0,6],[14,-6]].forEach(([a,b])=>{g.beginPath();g.ellipse(x+a,y+b,7,11,.4,0,7);g.fill()});break;
+  case'branch':g.strokeStyle='#8a6a3a';g.lineWidth=3;g.beginPath();g.moveTo(x-18,y-8);g.lineTo(x+6,y+4);g.moveTo(x-4,y-14);g.lineTo(x+14,y+10);g.stroke();break;
+  case'scratch':g.strokeStyle='#d8cdb0';g.lineWidth=2;[-6,0,6].forEach(a=>{g.beginPath();g.moveTo(x+a,y-16);g.lineTo(x+a+3,y+14);g.stroke()});break;
+  case'dung':g.fillStyle='#3d2b1a';g.beginPath();g.ellipse(x,y,14,9,0,0,7);g.fill();break;
+  case'bones':g.strokeStyle='#e6e0cc';g.lineWidth=3;g.beginPath();g.moveTo(x-14,y);g.lineTo(x+12,y-6);g.moveTo(x-8,y+8);g.lineTo(x+10,y+6);g.stroke();break;
+  case'blood':g.fillStyle='#7a1c1c';for(let i=0;i<5;i++){g.beginPath();g.arc(x-20+i*9,y+Math.sin(i)*4,3,0,7);g.fill()}break;
+  case'scales':g.fillStyle='#b9482e';[[0,0],[10,6],[-9,7]].forEach(([a,b])=>{g.beginPath();g.moveTo(x+a,y+b-7);g.lineTo(x+a+6,y+b);g.lineTo(x+a,y+b+7);g.lineTo(x+a-6,y+b);g.fill()});break;
+  case'burn':g.fillStyle='#120d0a';g.beginPath();g.ellipse(x,y,30,18,0,0,7);g.fill();g.fillStyle='#ff7a2a';g.fillRect(x-4,y-3,3,3);break;
+  case'ruin':g.fillStyle='#2b2620';g.fillRect(x-30,y-18,60,36);g.fillStyle='#4a3a2a';g.fillRect(x-30,y-18,22,10);g.strokeStyle='#ff7a2a';g.lineWidth=2;g.strokeRect(x-30,y-18,60,36);break;
+  case'smell':g.strokeStyle='#c9d36a';g.lineWidth=2;for(let i=0;i<3;i++){g.beginPath();g.moveTo(x-12+i*12,y+14);g.quadraticCurveTo(x-18+i*12,y,x-12+i*12,y-14);g.stroke()}break;
+  case'ripple':g.strokeStyle='#8fc4c9';g.lineWidth=2;[8,16,24].forEach(r=>{g.beginPath();g.ellipse(x,y,r,r*.6,0,0,7);g.stroke()});break;
+  case'slime':g.fillStyle='#6fbf3a';g.beginPath();g.ellipse(x,y,22,12,.3,0,7);g.fill();break;
+  case'hide':g.fillStyle='#8fa68a';g.fillRect(x-18,y-8,36,16);break;
+  case'den':g.fillStyle='#0c0a08';g.beginPath();g.ellipse(x,y,34,20,0,0,7);g.fill();break}
+ g.restore();if(found){g.fillStyle='#5fbf8a';g.font='14px sans-serif';g.textAlign='center';g.fillText('✓',x,y-22)}}
+function drawWorld(g,W){const cx=cl(W.x-320,0,WORLD.w-640),cy=cl(W.y-180,0,WORLD.h-360);g.save();g.clearRect(0,0,640,360);g.translate(-cx,-cy);
+ g.fillStyle='#2f3d2a';g.fillRect(0,0,WORLD.w,WORLD.h);
+ const blob=(x,y,rx,ry,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()};
+ blob(520,820,500,430,'#1b2c20');blob(1950,420,520,390,'#3a3a44');blob(1250,1330,540,340,'#1f3a33');
+ g.lineCap='round';g.lineJoin='round';g.strokeStyle='rgba(110,90,58,.75)';g.lineWidth=24;ROADS.forEach(r=>{g.beginPath();r.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke()});
+ blob(1200,800,160,150,'#4a4332');
+ DECOR.forEach(([t,x,y,v])=>{if(x<cx-40||x>cx+680||y<cy-40||y>cy+400)return;
+  if(t==='tree'){g.fillStyle='#0e3a24';g.beginPath();g.arc(x,y,14+v*8,0,7);g.fill()}
+  else if(t==='rock'){g.fillStyle='#5b5b68';g.beginPath();g.moveTo(x-12,y+8);g.lineTo(x-4,y-10-v*8);g.lineTo(x+12,y+8);g.fill()}
+  else if(t==='reed'){g.strokeStyle='#4f7a4a';g.lineWidth=2;g.beginPath();g.moveTo(x,y+10);g.lineTo(x+v*6-3,y-12);g.stroke();if(v>.7){g.strokeStyle='#2c5a63';g.beginPath();g.ellipse(x+20,y+10,18,8,0,0,7);g.stroke()}}
+  else{g.fillStyle='#3a5a30';g.beginPath();g.arc(x,y,8,0,7);g.fill()}});
+ g.fillStyle='#5a4632';[[1070,720],[1330,730],[1090,900],[1320,910],[1200,980]].forEach(([x,y])=>g.fillRect(x-35,y-25,70,50));g.fillStyle='#7a5a3a';[[1070,720],[1330,730],[1090,900],[1320,910],[1200,980]].forEach(([x,y])=>g.fillRect(x-35,y-25,70,12));
+ g.fillStyle='#ff9a3a';g.beginPath();g.arc(1200,800,7,0,7);g.fill();g.fillStyle='#7a5a3a';g.fillRect(1180,722,40,22);g.fillStyle='#e8e4d8';g.font='11px Georgia';g.textAlign='center';g.fillText('CONTRACTS',1200,738);
+ Object.entries(LAIRS).forEach(([k,L])=>{blob(L.x,L.y,46,28,'#0a0807')});
+ Object.entries(HUNTS).forEach(([k,h])=>h.clues.forEach(c=>decal(g,c,S.hunts[k].clues.includes(c.id))));
+ g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';g.fillText(n.n,n.x,n.y-16)});
+ g.fillStyle='#e8e4d8';g.beginPath();g.arc(W.x,W.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(W.x+8,W.y-12,3,16);g.restore()}
+function huntsView(){if(C)return combatView();
+ if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is closed</h2><p>Buy a hunting licence for ${r.cost.toLocaleString()} XP. It opens the world for one hunt and is spent when you win, so you'll need to earn another. Defeating a boss on the Boss Board also grants one. Your level is not affected.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost.toLocaleString()} XP</button></div>`}
+ const A=HUNTS[S.active],H=S.hunt,pack=[['Stamina potions',S.hs.stam],['Investigation scrolls',S.hs.scroll],['Gear tune-up',S.hs.gear?1:0],...Object.entries(S.cons).filter(([,n])=>n>0).map(([a,n])=>['Healing potion (+'+a+')',n]),...Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>[k.replace('_',' '),n])].filter(([,n])=>n>0);
+ return`<h1>Monster hunts</h1><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas><div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
+ <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button> <button class="btn gold" data-a="act:">Interact</button></span></div>
+ <small>Camp is at the centre of the map. Take a contract at the board, then explore: roads lead out to each territory, and the land itself shows what passed through.</small></div>
+ <div class="grid"><div class="panel"><h2>Active contract: ${esc(A.title)}</h2>${H.done?`<p>Investigation complete. ${esc(A.done)}</p>`:H.started?'<p>Explore the route out of camp. Researching reveals its moves and weak point; fighting blind means a tougher monster.</p>':`<p>Not yet taken. Read the board at the camp's centre or speak to ${esc(A.giver)}.</p>`}
+ ${S.hs.scroll>0&&H.started&&!H.done?`<button class="btn sm" data-a="scroll:">Read investigation scroll ×${S.hs.scroll}</button>`:''}<div>Clues: ${H.clues.length}/${CLUES.length}</div>${bar('xp',H.clues.length/CLUES.length)}
+ ${CLUES.filter(c=>H.clues.includes(c.id)).map(c=>`<div class="row"><div class="g"><strong>${esc(c.name)}</strong><small>${esc(c.text)}</small></div></div>`).join('')}</div>
+ <div class="panel"><h2>Contracts</h2>${Object.entries(HUNTS).map(([k,h])=>`<div class="row"><div class="g"><strong>${esc(h.title)}</strong><small>${esc(h.mon.name)} · ${esc(h.region)} · ${!unlocked(k)?'locked':S.hunts[k].done?'investigated':S.hunts[k].started?'in progress':'at the board'}</small></div></div>`).join('')}
+ <h2 style="margin-top:12px">Pack</h2>${pack.map(([n,v])=>`<div>${esc(n)}: ${v}</div>`).join('')||'<small>Empty.</small>'}</div></div>
+ <div class="panel"><h2>Hunter's journal</h2>${H.log.slice(0,12).map(l=>`<div class="row"><div class="g">${esc(l.text)}<small>${new Date(l.t).toLocaleString()}</small></div></div>`).join('')||'<small>Your adventure begins at camp.</small>'}</div>`}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);
