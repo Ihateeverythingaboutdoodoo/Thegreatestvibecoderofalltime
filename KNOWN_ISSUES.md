@@ -7,7 +7,16 @@
 ## Done in Sections 13-14
 - Waypoints, minimap, trail dots and the "Next" readout are gone. The world is a 2400x1600 open map with a camp at its centre; contracts are taken at the board, clues are ground marks you stumble across, lairs are places you walk to.
 
-## Playtest problems still open (planned for Sections 17 and 19)
+## Done in Sections 15-20
+- Monster Hunter-style parts: Head/Body/Tail plus Wings or Arms, per-monster hitzones, breakable parts that disable attacks, and part drops that craft gear.
+- Combat: new cards (charged, counter, dodge, shield, parry, battle cry), monster cards, weapon skill cards, rarity, full combat screen.
+
+## Still open
+- Two of the example monsters (cave insect queen, armoured mountain beast) are not built; their journal entries stay silhouettes.
+- "Defeat a legendary monster" achievement waits for a legendary monster.
+- Brief examples not yet implemented: barren caves and abandoned-settlement maps as separate areas, pixel art.
+
+## Old playtest notes (kept for reference)
 4. Combat should be more like Monster Hunter, with per-monster parts:
    - Common parts: Head, Tail, Body. Flying monsters add Wings.
    - Species parts and drops, e.g. Rathalos: shell (head), webbing (wings), scale (body), tail; Diablos: twisted horn (head); Kulu-Ya-Ku: beak and plume.
