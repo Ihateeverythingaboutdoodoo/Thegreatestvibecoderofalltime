@@ -132,7 +132,7 @@ ok('winning pays XP, skill point, body materials and a drop for each broken part
 ok('each hunt costs a licence, so rewards cannot be farmed',S.player.gameUnlocked===false);
 S.mats.ember_webbing=3;E('ACT').craft('ember_webbing_cloak');ok('part drops craft gear (webbing cloak)',S.inv.includes('ember_webbing_cloak')&&E('ITEMS').ember_webbing_cloak.fx.dodge===.1);
 S.mats={thorn_fang:3,bog_tooth:3};E('ACT').craft('thorn_fang_dagger');E('ACT').craft('bog_tooth_hammer');ok('fang dagger and bog-tooth hammer craft too',S.inv.includes('thorn_fang_dagger')&&S.inv.includes('bog_tooth_hammer'));
-ok('the crafting page tells you which monster to hunt for missing parts',(S.mats={},E('V').Equipment().includes('hunt the Cinderback Wyrm')));
+ok('the crafting page tells you which monster to hunt for missing parts',(S.mats={},E('V').Equipment().includes("Cinderback Wyrm's wings")));
 console.log('--- SECTION 20: monster journal');
 reset();var jv=E('V')['Monster Journal']();ok('collection shows silhouettes for undiscovered monsters',jv.includes('Unknown creature')&&jv.includes('Undiscovered'));
 S.hunts.thorn.started=true;S.hunts.thorn.clues=['prints'];S.mon.thornmaw.enc=2;S.mon.thornmaw.wins=1;jv=E('V')['Monster Journal']();

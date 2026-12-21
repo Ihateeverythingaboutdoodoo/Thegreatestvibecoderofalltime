@@ -103,7 +103,7 @@ const hv=E('V')['Monster Hunts']();ok('combat takes over the page',hv.includes('
 const c=E('C');c.mhp=1;c.hand=['strike'];c.en=3;E('playCard')(0);ok('winning spends the hunting licence and records the hunt',!S.player.gameUnlocked&&S.mon.thornmaw.wins===1);
 E('ACT').closefight();ok('after the fight you return to camp and the world is closed again',dist(S.world,W.base)<120&&E('V')['Monster Hunts']().includes('closed'));
 S.player.gameUnlocked=true;const page=E('V')['Monster Hunts']();ok('hunts page: map, controls, active contract, contracts list, pack, journal - and no hunt-selector or ambush buttons',['<canvas','Interact','Active contract','Contracts','Pack','Hunter\'s journal'].every(t=>page.includes(t))&&!page.includes('sethunt:')&&!page.includes('Ambush')&&!page.includes('data-a="fight:'));
-S.hs.stam=2;S.cons[30]=1;S.mats.thorn_scale=3;const pk=E('V')['Monster Hunts']();ok('in-game inventory shows supplies, potions and materials',pk.includes('Stamina potions: 2')&&pk.includes('Healing potion (+30): 1')&&pk.includes('thorn scale: 3'));
+S.hs.stam=2;S.cons[30]=1;S.mats.thorn_scale=3;const pk=E('V')['Monster Hunts']();ok('in-game inventory shows supplies, potions and materials',pk.includes('Stamina potions: 2')&&pk.includes('Healing potion (+30): 1')&&pk.includes('thorn scales: 3'));
 const snap=JSON.parse(JSON.stringify(S));S.world={x:700,y:700};const round=E('migrate')(JSON.parse(JSON.stringify(S)));ok('save/load keeps your position, hunts and progress',round.world.x===700&&round.world.y===700&&round.hunts.thorn.started===S.hunts.thorn.started);
 console.log('--- SECTION 14: investigation and tracking');
 reset13();const H=E('HUNTS');

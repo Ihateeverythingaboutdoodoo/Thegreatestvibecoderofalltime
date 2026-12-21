@@ -43,12 +43,12 @@ function defaultState(){return{version:VERSION,
  bonus:{day:null,id:null,claimed:false,history:[]},
  boss:{id:'forest',name:'Ancient Forest Wyrm',maxHp:5000,hp:5000,defeated:[],log:[],hpById:{},dmgTotal:0},
  stats:{streak:0,bestStreak:0,lastStreakDay:null},
- hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',world:{x:1200,y:880},hs:{stam:0,scroll:0,gear:0,temp:[],momentum:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1,charged:1,counter:1,dodge:1,shield:1,parry:1,battlecry:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
+ hunt:{started:false,clues:[],talked:[],done:false,x:80,y:200,log:[],times:{}},mon:{thornmaw:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},cinder:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0},mire:{enc:0,wins:0,losses:0,first:null,firstWin:null,fastest:null,maxDmg:0}},deckCfg:{},active:'thorn',world:{x:1200,y:880},chron:[],hs:{stam:0,scroll:0,gear:0,temp:[],momentum:0},titles:[],cosmetics:['🧙'],title:'',portrait:'🧙',upg:{},debuffs:[],prep:null,prepWeek:null,jr:{},cards:{strike:4,block:3,heavy:1,pierce:1,poison:1,focus:1,disrupt:1,adrenaline:1,timewarp:1,charged:1,counter:1,dodge:1,shield:1,parry:1,battlecry:1},cons:{},inv:[],equip:{},skills:{},mats:{},ach:{},lastTick:null,feed:[]};}
 let storageOK=true;try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){storageOK=false}
 let S=load();
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(!r)return migrate(defaultState());return migrate(JSON.parse(r))}catch(e){console.warn('Save unreadable, starting fresh',e);return migrate(defaultState())}}
 function migrate(d){const base=defaultState();const m={...base,...d,player:{...base.player,...d.player},settings:{...base.settings,...d.settings},bonus:{...base.bonus,...d.bonus},boss:{...base.boss,...d.boss},stats:{...base.stats,...d.stats}};m.version=VERSION;m.mon={...base.mon,...d.mon};m.hunts=d.hunts||{};m.hunts.thorn={...base.hunt,...(m.hunts.thorn||d.hunt||{})};m.hunts.ember={...base.hunt,...(m.hunts.ember||{})};m.hunts.swamp={...base.hunt,...(m.hunts.swamp||{})};m.active=d.active||'thorn';m.hunt=m.hunts[m.active];m.hunt={...base.hunt,...(d.hunt||{})};if(!m.rewards.some(r=>r.effect==='heal'&&r.amount===60))m.rewards.push({id:uid(),name:'Greater Healing Potion (+60 HP)',cost:110,type:'game',effect:'heal',amount:60});if(!m.rewards.some(r=>r.effect==='unlock'))m.rewards.push({id:uid(),name:'Unlock Monster Hunting (permanent)',cost:500,type:'game',effect:'unlock'});m.cards={...base.cards,...d.cards};m.player.everUnlocked=!!(d.player&&(d.player.everUnlocked||d.player.gameUnlocked));m.rewards.forEach(r=>{if(r.effect==='unlock')r.name='Hunting Licence: unlocks one hunt (spent when you win)'});return m}
-function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
+function save(){try{S.hpDay=S.hpDay||{};S.hpDay[dayKey(new Date())]=S.player.hp;localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){toast('Could not save: storage full or blocked','bad')}}
 
 /* ---------- XP / levels ---------- */
 const need=l=>l<=4?[100,150,225,325][l-1]:Math.round(325*Math.pow(1.4,l-4)/5)*5;
@@ -57,10 +57,10 @@ const xpMult=()=>{expireEffects();return (S.effects.some(e=>e.kind==='xpboost')?
 const spendable=()=>S.player.lifetimeXp-S.player.xpSpent;
 function addXp(n,why){
  const before=levelInfo().level;n=Math.round(n*xpMult());
- S.player.lifetimeXp+=n;S.feed.unshift({t:Date.now(),text:`+${n} XP · ${why}`});S.feed=S.feed.slice(0,30);
+ S.player.lifetimeXp+=n;S.xpDay=S.xpDay||{};S.xpDay[dayKey(new Date())]=(S.xpDay[dayKey(new Date())]||0)+n;S.feed.unshift({t:Date.now(),text:`+${n} XP · ${why}`});S.feed=S.feed.slice(0,30);
  toast(`+${n} XP — ${why}`);floatXp(n);beep(660,.08);
  const after=levelInfo().level;
- if(after>before){beep(880,.3);const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
+ if(after>before){chron('milestone','Reached level '+after);beep(880,.3);const g=after-before;S.player.skillPoints+=g;S.player.hp=maxHp();
   const o=document.createElement('div');o.className='lvl';o.textContent=`Level ${after}!`+(after>before?` · +${after-before} skill point${after-before>1?'s':''}`:'')+levelUnlocks(before,after);document.body.append(o);setTimeout(()=>o.remove(),1800);}
 }
 const maxHp=()=>S.settings.maxHp+(levelInfo().level-1)*5+bonus('hp')+10*sk('vit');
@@ -90,7 +90,7 @@ function completeQuest(id){
  const ck=`${q.id}|${k}`; // one XP award per quest per period
  if(S.completions.some(c=>c.key===ck||(q.category!=='todo'&&c.pk===k&&c.cat===q.category&&c.name===q.name))){toast('XP for this quest was already earned this period')}else{
   S.completions.push({key:ck,pk:k,id:q.id,name:q.name,cat:q.category,tag:q.tag||'',diff:q.difficulty,late:!!(q.due&&q.due<dayKey(new Date())),day:dayKey(new Date()),t:Date.now()});
-  addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();
+  addXp(q.xp,q.name);heal(S.settings.healPerQuest);recoverCheck();if([1,10,50,100,250,500,1000].includes(S.completions.length))chron('milestone',S.completions.length===1?'First quest completed: the journey begins':S.completions.length+' quests completed');
   dealBoss(bossDmgFor(q.difficulty),q.name);if(q.category==='weekly')dealBoss(100,'Weekly objective');if(q.category==='monthly')dealBoss(300,'Monthly objective');
  }
  checkBonus();updateStreak();save();render();
@@ -128,7 +128,7 @@ function updateStreak(){
  if(c.total&&c.done===c.total&&S.stats.lastStreakDay!==today){
   const y=new Date();y.setDate(y.getDate()-1);
   S.stats.streak=S.stats.lastStreakDay===dayKey(y)?S.stats.streak+1:1;
-  S.stats.lastStreakDay=today;S.stats.bestStreak=Math.max(S.stats.bestStreak,S.stats.streak);
+  S.stats.lastStreakDay=today;S.stats.bestStreak=Math.max(S.stats.bestStreak,S.stats.streak);if([3,7,14,30,60,100].includes(S.stats.streak))chron('milestone',S.stats.streak+'-day streak');
  }
 }
 
@@ -192,18 +192,22 @@ function buy(id){
  if(r.effect==='supply'){S.hs[r.key]++;toast('Added to your hunting supplies')}
  if(r.effect==='card'){S.cards[r.card]=(S.cards[r.card]||0)+1;toast('New ability: '+CARDS[r.card].n)}
  if(r.effect==='cosmetic'){S.cosmetics.push(r.icon);toast('New portrait unlocked')}
- if(r.effect==='unlock'){S.player.gameUnlocked=true;S.player.everUnlocked=true}
+ if(r.effect==='unlock'){S.player.gameUnlocked=true;S.player.everUnlocked=true;chron('event','Bought a hunting licence')}
  toast(`Purchased: ${r.name}`);save();render();
 }
 
 /* ---------- UI helpers ---------- */
 function toast(t,kind=''){const d=document.createElement('div');d.className='toast '+(kind==='bad'?'bad':'');d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3200)}
-const PAGES=['Dashboard','Quests','Bad Habits','Boss Board','Character','Health','Skill Tree','Equipment','Achievements','Rewards','Monster Hunts','Monster Journal','Hunt Prep','Statistics','Settings'];
+const NAV=[['Habits',[['Dashboard','🏰','Dashboard'],['Quests','📜','Quests'],['Bad Habits','☠','Bad Habits'],['Rewards','💰','Reward Shop'],['Boss Board','🐉','Boss Board']]],
+ ['Hero',[['Character','🧙','Character'],['Health','❤','Health'],['Skill Tree','🌳','Skill Tree'],['Equipment','🛡','Equipment & Inventory'],['Achievements','🏆','Achievements']]],
+ ['Hunting',[['Monster Hunts','🗺','Monster Hunts'],['Hunt Prep','🎒','Hunt Preparation'],['Monster Journal','📖','Monster Journal'],["Hunter's Journal",'✒',"Hunter's Journal"]]],
+ ['Records',[['Statistics','📊','Statistics'],['Settings','⚙','Settings']]]];
+const PAGES=NAV.flatMap(g=>g[1].map(x=>x[0]));
 let page='Dashboard';
 function ring(label,c,color){const p=c.total?c.done/c.total:0;return`<div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke="${color}" style="stroke-dashoffset:${283*(1-p)}"/></svg><b>${c.done}/${c.total}</b><div>${label} · ${Math.round(p*100)}%</div></div>`}
 const bar=(cls,p)=>`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p*100))}%"></i></div>`;
-function nav(){$('#nav').innerHTML=`<h2 style="padding:0 18px">Hunter's Ledger</h2>`+PAGES.map(p=>`<button class="${p===page?'on':''}" data-p="${p}">${p}</button>`).join('')}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b){page=b.dataset.p;render()}
+function nav(){$('#nav').innerHTML=`<h2 class="brand">⚔ Hunter's Ledger</h2>`+NAV.map(([g,items])=>`<div class="ngroup">${g}</div>`+items.map(([p,i,l])=>`<button class="${p===page?'on':''}" data-p="${esc(p)}" aria-label="${esc(l)}" ${p===page?'aria-current="page"':''}><span class="ni">${i}</span><span class="nl">${esc(l)}</span></button>`).join('')).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b){page=b.dataset.p;render();if(typeof scrollTo==='function')scrollTo(0,0)}
  const a=e.target.closest('[data-a]');if(!a)return;const[act,id]=a.dataset.a.split(':');ACT[act]?.(id,a)});
 document.addEventListener('submit',e=>{e.preventDefault();FORM[e.target.dataset.f]?.(Object.fromEntries(new FormData(e.target)),e.target)});
 
@@ -212,7 +216,7 @@ const V={
 Dashboard(){
  const L=levelInfo(),p=S.player,b=curBonus(),[ba,bt]=b.test(),open=S.quests.filter(q=>q.category==='todo'&&!q.completed);
  return`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1>${esc(p.name)}${S.title?' '+esc(S.title):''}, Level ${L.level}</h1><button class="btn gold" data-a="quickadd:">+ Quick add quest</button></div>
- <div class="grid"><div class="panel"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div style="font-size:3.2rem">${S.portrait||'🧙'}</div><div><small>Rank: ${rank()}</small><br><small>Weapon: ${esc((ITEMS[S.equip.main]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.chest]||{}).name||'none')}</small></div></div>
+ <div class="grid"><div class="panel hero"><h2>Character</h2><div style="display:flex;gap:12px;align-items:center"><div class="frame" style="font-size:2.6rem">${S.portrait||'🧙'}</div><div><small>Rank: ${rank()}</small><br><small>Weapon: ${esc((ITEMS[S.equip.main]||{}).name||'none')}</small><br><small>Armour: ${esc((ITEMS[S.equip.chest]||{}).name||'none')}</small></div></div>
   <div>XP ${L.cur.toLocaleString()}/${L.next.toLocaleString()} <small>· ${(L.next-L.cur).toLocaleString()} to next level</small></div><div><small>Lifetime ${p.lifetimeXp.toLocaleString()} · spendable ${spendable().toLocaleString()}</small></div>${bar('xp',L.cur/L.next)}
   <div>HP ${p.hp}/${maxHp()}${p.injuredUntil?' <span class="tag">Injured (−20% XP)</span>':''}</div>${bar('hp',p.hp/maxHp())}
   <div>Streak: ${S.stats.streak} days (best ${S.stats.bestStreak}) · Skill points: ${p.skillPoints}</div>
@@ -245,16 +249,7 @@ Quests(){
 'Bad Habits'(){return badView()},
 'Boss Board'(){return bossView()},
 Rewards(){return shopView()},
-Statistics(){
- const days=[];for(let i=27;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dayKey(d);days.push([k,S.completions.filter(c=>c.day===k).length])}
- const mx=Math.max(1,...days.map(d=>d[1]));
- return`<h1>Statistics</h1><div class="grid"><div class="panel"><h2>Progress</h2>
- <div>Lifetime XP: ${S.player.lifetimeXp}</div><div>Spendable XP: ${spendable()}</div><div>XP spent: ${S.player.xpSpent}</div>
- <div>Quests completed: ${S.completions.length}</div><div>Current streak: ${S.stats.streak}</div><div>Longest streak: ${S.stats.bestStreak}</div>
- <div>Bosses defeated: ${S.boss.defeated.length}</div></div>
- <div class="panel"><h2>Completion rates</h2>${['daily','weekly','monthly'].map(c=>{const x=counts(c);return`<div>${c}: ${x.done}/${x.total}</div>`+bar('xp',x.total?x.done/x.total:0)}).join('')}</div></div>
- <div class="panel"><h2>Last 28 days</h2><div style="display:grid;grid-template-columns:repeat(14,1fr);gap:4px">${days.map(([k,n])=>`<div title="${k}: ${n}" style="aspect-ratio:1;border-radius:3px;background:rgba(95,191,138,${n?0.25+0.75*n/mx:0.07})"></div>`).join('')}</div></div>
- <div class="panel"><h2>Damage history</h2>${S.damageLog.slice(0,10).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`},
+Statistics(){return statsView()},
 Settings(){const s=S.settings;return`<h1>Settings</h1><div class="panel"><form data-f="settings">
  <div><label>Character name</label><input name="name" value="${esc(S.player.name)}"></div>
  <div><label>Base max HP</label><input name="maxHp" type="number" min="20" value="${s.maxHp}"></div>
@@ -319,6 +314,7 @@ const ACT={
  portrait:i=>{S.portrait=S.cosmetics[+i]||'🧙';save();render()},
  editrew:id=>{const r=S.rewards.find(x=>x.id===id);if(!r||!r.custom)return;const n=prompt('Reward name',r.name);if(n===null)return;const c=prompt('XP cost',r.cost);r.name=n.trim()||r.name;if(c!==null&&+c>0)r.cost=Math.round(+c);save();render()},
  bosssel:id=>{selectBoss(id);save();render()},
+ jh:t=>{jhf=t;render()},
  canceledit:()=>{editId=null;editBad=null;render()},
  editbad:id=>{editBad=id;render();scrollTo(0,0)},
  quickadd:()=>{page='Quests';editId=null;render();setTimeout(()=>{const i=document.querySelector('form[data-f=quest] input[name=name]');if(i&&i.focus)i.focus()},0)},
@@ -329,7 +325,7 @@ const ACT={
  unequip:id=>{for(const k in S.equip)if(S.equip[k]===id)delete S.equip[k];clampHp();save();render()},
  upgrade:id=>{if(!S.inv.includes(id)||!ITEMS[id])return;const l=upg(id),c=(l+1)*60;if(l>=5||spendable()<c){toast('Cannot upgrade','bad');return}S.player.xpSpent+=c;S.upg[id]=l+1;clampHp();save();render()},
  buyitem:id=>{const it=ITEMS[id];if(S.inv.includes(id)||spendable()<it.cost){toast('Cannot buy','bad');return}S.player.xpSpent+=it.cost;S.inv.push(id);S.redemptions.unshift({t:Date.now(),name:it.name,cost:it.cost});toast('Bought '+it.name);save();render()},
- craft:id=>{const r=RECIPES[id];if(S.inv.includes(id)||(S.mats[r.mat]||0)<r.n){toast('Missing materials','bad');return}S.mats[r.mat]-=r.n;S.inv.push(id);toast('Crafted '+ITEMS[id].name);save();render()},
+ craft:id=>{const r=RECIPES[id];if(!r||S.inv.includes(id))return;const nd=needs(r);if(Object.entries(nd).some(([k,n])=>(S.mats[k]||0)<n)){toast('Missing materials','bad');return}Object.entries(nd).forEach(([k,n])=>S.mats[k]-=n);S.inv.push(id);chron('equipment','Crafted '+ITEMS[id].name);toast('Crafted '+ITEMS[id].name);save();render()},
  skill:id=>{if(!SKILLS[id]||!canUp(id)){toast('Cannot upgrade yet','bad');return}S.player.skillPoints-=SKILLS[id].cost;S.skills[id]=sk(id)+1;clampHp();save();render()},
  respec:()=>{const n=skillSpent(),c=respecCost();if(!n)return;if(spendable()<c){toast(`Respec costs ${c} spendable XP`,'bad');return}S.player.xpSpent+=c;S.player.skillPoints+=n;S.skills={};clampHp();save();render()},
  build:name=>{const b=BUILDS[name];if(!b)return;let moved=true,n=0;while(moved){moved=false;for(const id of b.o){if(canUp(id)){S.player.skillPoints-=SKILLS[id].cost;S.skills[id]=sk(id)+1;n++;moved=true;break}}}toast(n?`${name} build: ${n} upgrade${n>1?'s':''}`:'No points to spend on that build');clampHp();save();render()},
@@ -350,7 +346,7 @@ const FORM={
   S.settings.penaltyScale=Number(f.penaltyScale);S.settings.weekStart=Number(f.weekStart);S.settings.penalties=f.penalties==='1';S.settings.sound=f.sound==='1';['bonusS','bonusM','bonusL','bonusAll'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));Object.keys(S.settings.bossDmg).forEach((d,i)=>S.settings.bossDmg[d]=Math.max(0,Number(f['bd'+i])||0));S.settings.anim=f.anim==='1';
   ['missHpDaily','missHpWeekly','missHpMonthly','healPerQuest'].forEach(k=>S.settings[k]=Math.max(0,Number(f[k])||0));S.player.hp=Math.min(S.player.hp,maxHp());save();toast('Settings saved');render()}
 };
-function render(){checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;bonusFlash=false;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
+function render(){if(typeof location!=='undefined'&&location.hash!=='#'+encodeURIComponent(page))try{location.hash=encodeURIComponent(page)}catch(e){}checkAch();checkJournal();nav();S.bad.forEach(claimBadReward);updateBanner();const old=snapUI();$('#view').innerHTML=V[page]();lastDone=null;bonusFlash=false;animateUI(old);fillEdit();if(document.body.classList)document.body.classList.toggle('noanim',!S.settings.anim);if(page==='Monster Hunts')startGame();else stopGame();
  const imp=$('#imp');if(imp)imp.onchange=ev=>{const r=new FileReader();r.onload=()=>{try{S=migrate(JSON.parse(r.result));setActive(S.active);save();tick();toast('Import complete');render()}catch(e){toast('That file is not a valid save','bad')}};r.readAsText(ev.target.files[0])}}
 const ITEMS={
  iron_sword:{name:'Iron Sword',slot:'weapon',rarity:'Common',lvl:1,hp:0,xp:2,cost:80},
@@ -408,7 +404,7 @@ function awardAch(a){S.ach[a.id]=Date.now();if(a.sp)S.player.skillPoints+=a.sp;
  if(a.cos&&!S.cosmetics.includes(a.cos))S.cosmetics.push(a.cos);
  if(a.card)S.cards[a.card]=(S.cards[a.card]||0)+1;
  if(a.item&&!S.inv.includes(a.item))S.inv.push(a.item);
- addXp(a.xp,`Achievement: ${a.name}`)}
+ chron('achievement','Achievement unlocked: '+a.name+(a.item&&ITEMS[a.item]?' (earned '+ITEMS[a.item].name+')':''));addXp(a.xp,`Achievement: ${a.name}`)}
 function checkAch(){let ch=false;ACH.forEach(a=>{if(S.ach[a.id])return;const[c,t]=a.p();if(c>=t){awardAch(a);ch=true}});if(ch)save()}
 /* ---------- Stage 3: monster hunting ---------- */
 const keys={},cl=(v,a,b)=>Math.max(a,Math.min(b,v));let raf=0,near=null,dc=[];
@@ -420,7 +416,7 @@ let CLUES=[
  {id:'dung',x:740,y:170,need:'scratch',name:'Dung',text:'Full of wool and bone fragments. A meat-eater, feeding on livestock. Not a bear.'},
  {id:'remains',x:850,y:290,need:'dung',name:'Animal remains',text:'A sheep bitten clean through. Powerful jaws, and it kills where it hunts.'},
  {id:'nest',x:940,y:200,need:'remains',name:'Nesting hollow',text:'Flattened bracken and shed thorny scales. This is the den of the Thornmaw Stalker.'}];
-const hlog=t=>{S.hunt.log.unshift({t:Date.now(),text:t});save()};
+const hlog=t=>{S.hunt.log.unshift({t:Date.now(),text:t});chron(/^Met /.test(t)?'npc':/^(Found|Noticed)/.test(t)?'clue':/contract|Accepted/i.test(t)?'contract':/^Investigation complete/.test(t)?'investigation':/^(Defeated|Fell)/.test(t)?'hunt':'event',t);save()};
 const avail=c=>S.hunt.started&&!S.hunt.clues.includes(c.id);
 const bye=t=>({text:t,choices:[{t:'Continue'}]});
 function eddaNode(){const H=S.hunts.thorn;
@@ -474,7 +470,7 @@ const JR=[{id:'tracks',name:'All tracks found',desc:'Find every clue for a monst
  {id:'master',name:'Monster mastered',desc:'Reach research level 5 on any monster',xp:200,sp:1,ok:()=>MONS.some(m=>!m.locked&&rlevel(m.id)>=5)},
  {id:'full',name:'Complete the bestiary',desc:'Master every monster',xp:1000,sp:1,ok:()=>MONS.every(m=>!m.locked&&rlevel(m.id)>=5)}];
 function checkJournal(){JR.forEach(r=>{if(!S.jr[r.id]&&r.ok()){S.jr[r.id]=Date.now();if(r.sp)S.player.skillPoints+=r.sp;addXp(r.xp,`Journal: ${r.name}`);save()}});
- S.jrl=S.jrl||{};MONS.forEach(m=>{if(m.locked)return;const l=rlevel(m.id),old=S.jrl[m.id]||0;if(l>old){const X={1:0,2:20,3:40,4:80,5:150};let g=0;for(let i=old+1;i<=l;i++)g+=X[i]||0;S.jrl[m.id]=l;if(g)addXp(g,`Research: ${m.name} (${RNAMES[l]})`);save()}})}
+ S.jrl=S.jrl||{};MONS.forEach(m=>{if(m.locked)return;const l=rlevel(m.id),old=S.jrl[m.id]||0;if(l>old){const X={1:0,2:20,3:40,4:80,5:150};let g=0;for(let i=old+1;i<=l;i++)g+=X[i]||0;S.jrl[m.id]=l;chron('discovery',m.name+': research level '+l+' ('+RNAMES[l]+')');if(g)addXp(g,`Research: ${m.name} (${RNAMES[l]})`);save()}})}
 const art=f=>`<svg viewBox="0 0 120 80" style="width:100%;max-height:90px"><g fill="${f?'#5a3d1e':'#2b2418'}" opacity="${f?1:.5}"><ellipse cx="60" cy="48" rx="34" ry="18"/><circle cx="96" cy="34" r="11"/><path d="M26 50L4 66l26-8z"/><path d="M44 32l4-14 4 14M58 30l4-16 4 16M72 32l4-14 4 14"/><rect x="48" y="60" width="7" height="16"/><rect x="68" y="60" width="7" height="16"/></g></svg>`;
 /* ---------- Stage 5: card combat ---------- */
 let C=null;
@@ -510,7 +506,7 @@ function playCard(i){if(!C||C.done)return;const id=C.hand[i],cd=CARDS[id];if(!cd
    C.best=Math.max(C.best,raw);let d=raw;if(!(cd.pierce||(C.played===1&&fxs('pierceFirst')))&&C.mb>0){const a=Math.min(C.mb,d);C.mb-=a;d-=a}
    C.mhp=Math.max(0,C.mhp-d);C.log.unshift(`${cd.n} → ${P.n}: ${d} damage${P.m>=1.4?' (weak point!)':''}${crit?' (CRIT!)':''}`);hitPart(P,raw+(cd.brk||0));beep(220,.08);floatTxt('-'+d,'dmg');
    if(C.tgt==='body'&&C.md.thornsBody&&d>0){C.php=Math.max(0,C.php-C.md.thornsBody);C.log.unshift(`Its thorned hide pricks you for ${C.md.thornsBody}`)}}}
- if(cd.b)C.blk+=cd.b;if(cd.nb)C.nb+=cd.nb;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.dodge)C.dodgeN=true;if(cd.parry)C.parry=true;if(cd.counter)C.ctr=cd.counter;if(cd.atkb)C.atkb+=cd.atkb;
+ if(cd.d&&fxs('poisonHit'))C.poison+=fxs('poisonHit');if(cd.b)C.blk+=cd.b;if(cd.nb)C.nb+=cd.nb;if(cd.p)C.poison+=cd.p;if(cd.e)C.en+=cd.e;if(cd.dodge)C.dodgeN=true;if(cd.parry)C.parry=true;if(cd.counter)C.ctr=cd.counter;if(cd.atkb)C.atkb+=cd.atkb;
  if(cd.steal){const it0=intent();C.cancel=true;C.stolen=Math.max(6,(it0.d?dmgOf(it0):0)*(it0.x||1));C.hand.push('stolen');C.log.unshift('You disrupt its attack and steal it!')}
  if(cd.cancel){C.cancel=true;C.log.unshift('You snare its next attack!')}
  if(cd.extra)C.extra=true;if(cd.reveal)C.reveal=cd.reveal;if(cd.draw)drawN(cd.draw);if(cd.purge){C.deb=[];C.burn=0;C.pois=0;C.log.unshift('Debuffs cleansed')}
@@ -519,7 +515,7 @@ function endTurn(){if(!C||C.done)return;C.disc.push(...C.hand);C.hand=[];C.mb=0;
  if(C.poison>0){const pd=C.poison*(C.md.pm??1);C.mhp=Math.max(0,C.mhp-pd);C.log.unshift(`Poison deals ${pd}`);C.poison--;if(C.mhp<=0){endFight(true);render();return}}
  if(C.extra){C.extra=false;C.log.unshift('Time bends: extra turn! The monster loses its action.');startTurn();render();return}
  let it=intent();if(it.tag&&C.brk[it.tag]){C.log.unshift(`${it.k} fails: its ${C.md.parts[it.tag].n.toLowerCase()} is broken`);it={k:'Staggered'}}if(C.cancel){C.log.unshift('Its attack was stolen!');it={k:'Disrupted'}}if(it.b)C.mb+=it.b;
- if(it.d)for(let h=0;h<(it.x||1);h++){let d=dmgOf(it);const a=Math.min(C.blk,d);C.blk-=a;d-=a;d=hitMod(d);C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){C.php=Math.max(0,C.php-3);C.log.unshift('Burning: 3 damage');C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){C.php=Math.max(0,C.php-C.pois);C.log.unshift(`Venom: ${C.pois} damage`);C.pois--}
+ if(it.d)for(let h=0;h<(it.x||1);h++){let d=dmgOf(it);const a=Math.min(C.blk,d);C.blk-=a;d-=a;d=hitMod(d);C.php=Math.max(0,C.php-d);C.log.unshift(`${it.k}: ${d} damage (${a} blocked)`);if(d)floatTxt('-'+d,'hurt')}else C.log.unshift(it.k);if(it.burn)C.burn=(C.burn||0)+it.burn;if(C.burn>0){const bd=Math.max(0,3-fxs('resFire'));C.php=Math.max(0,C.php-bd);C.log.unshift(`Burning: ${bd} damage`);C.burn--}if(it.heal){C.mhp=Math.min(C.mmax,C.mhp+it.heal);C.log.unshift(`${it.k}: heals ${it.heal}`)}if(it.pois)C.pois=(C.pois||0)+it.pois;if(C.pois>0){const vd=Math.max(0,C.pois-fxs('resPoison'));C.php=Math.max(0,C.php-vd);C.log.unshift(`Venom: ${vd} damage`);C.pois--}
  if(C.mhp<=0){endFight(true);render();return}if(C.php<=0){endFight(false);render();return}C.turn++;startTurn();render()}
 function endFight(win){S.debuffs=[];S.hs.temp=[];C.done=win?'win':'lose';C.loot=[];const H=S.hunt,m=S.mon[C.md.id];m.enc++;m.first=m.first||Date.now();
  if(win){S.player.gameUnlocked=false;C.loot.push('Hunting licence spent');const first=m.wins===0;m.wins++;m.firstWin=m.firstWin||Date.now();m.fastest=m.fastest?Math.min(m.fastest,C.turn):C.turn;m.maxDmg=Math.max(m.maxDmg||0,C.best);
@@ -592,7 +588,7 @@ function buildPrep(start){const w=weekStats(start),cut=w.badDays>=4,o={week:star
  o.grade=o.score>=85?'S':o.score>=70?'A':o.score>=50?'B':o.score>=30?'C':'D';o.tier=o.score>=70?2:o.score>=50?1:0;
  if((S.stats.streak||0)>=3){S.hs.momentum=1;o.bonuses.push('Momentum: +1 starting energy on your next hunt (3+ day streak)')}if(cut)o.bonuses.push('⚠ Stamina and scroll rewards withheld: too many bad-habit days this week');if(o.tier)o.bonuses.push(`Tracking efficiency: +${o.tier*10}% movement speed`);
  return o}
-function weeklyPrep(){const wk=weekKey(new Date(),S.settings.weekStart);if(S.prepWeek===wk)return;const prev=S.prepWeek;S.prepWeek=wk;if(!prev)return;S.prep=buildPrep(prev);S.stats.perfectWeeks=(S.prep.w.wn&&S.prep.w.wd>=S.prep.w.wn)?(S.stats.perfectWeeks||0)+1:0;toast(`Weekly hunting report ready: grade ${S.prep.grade}`);save()}
+function weeklyPrep(){const wk=weekKey(new Date(),S.settings.weekStart);if(S.prepWeek===wk)return;const prev=S.prepWeek;S.prepWeek=wk;if(!prev)return;S.prep=buildPrep(prev);S.stats.perfectWeeks=(S.prep.w.wn&&S.prep.w.wd>=S.prep.w.wn)?(S.stats.perfectWeeks||0)+1:0;chron('event','Weekly hunting report: grade '+S.prep.grade);toast(`Weekly hunting report ready: grade ${S.prep.grade}`);save()}
 V['Hunt Prep']=()=>{const p=S.prep,live=weekStats(weekKey(new Date(),S.settings.weekStart)),h=S.hs;
  const gl=w=>`Exercise ${w.good.exercise} · Reading ${w.good.reading} · Organisation ${w.good.organise} · Sleep ${w.good.sleep}`;
  return`<h1>Hunting preparation</h1><div class="grid"><div class="panel"><h2>Last week's report</h2>${p?`<div style="font-size:2rem;color:var(--gold)">Grade ${p.grade} <small>(${p.score}/100)</small></div><div>${gl(p.w)}</div><div>Full daily days: ${p.w.fullDays}/7 · Weekly quests: ${p.w.wd}/${p.w.wn} · Missed quests: ${p.w.missed} · Bad habits logged: ${p.w.badLogs||0} (${p.w.badDays} days over limit)</div>
@@ -847,7 +843,7 @@ const upg=id=>(S.upg&&S.upg[id])||0;
 const stat=(id,k)=>{const it=ITEMS[id],u=upg(id);return(it[k]||0)+(k==='atk'&&it.atk?u:0)+(k==='def'&&it.def?u:0)+(k==='hp'?5*u:0)};
 const setDone=()=>{const x=['helm','chest','gloves','legs','boots'].map(k=>S.equip[k]&&ITEMS[S.equip[k]]);return x.every(i=>i&&i.set)&&new Set(x.map(i=>i.set)).size===1};
 const fxs=k=>eq().reduce((a,id)=>a+((ITEMS[id].fx||{})[k]||0),0)+(k==='dodge'&&setDone()?0.05:0);
-function fxText(it){const f=it.fx||{},t=[];if(f.crit)t.push(Math.round(f.crit*100)+'% crit');if(f.dodge)t.push(Math.round(f.dodge*100)+'% dodge');if(f.costDef)t.push('defence cards cost +1');if(f.pierceFirst)t.push('first attack each turn ignores block');if(f.break)t.push('+'+f.break+' break damage');if(f.partDmg)t.push('+'+f.partDmg+' damage to head and tail');if(f.regen)t.push('heal '+f.regen+' HP each turn');if(f.thorns)t.push('reflect '+f.thorns+' damage when hit');if(f.ward)t.push('absorbs the first hit of a fight');return t.join(', ')}
+function fxText(it){const f=it.fx||{},t=[];if(f.crit)t.push(Math.round(f.crit*100)+'% crit');if(f.dodge)t.push(Math.round(f.dodge*100)+'% dodge');if(f.costDef)t.push('defence cards cost +1');if(f.pierceFirst)t.push('first attack each turn ignores block');if(f.break)t.push('+'+f.break+' break damage');if(f.partDmg)t.push('+'+f.partDmg+' damage to head and tail');if(f.regen)t.push('heal '+f.regen+' HP each turn');if(f.thorns)t.push('reflect '+f.thorns+' damage when hit');if(f.ward)t.push('absorbs the first hit of a fight');if(f.resFire)t.push('burning does '+f.resFire+' less damage');if(f.resPoison)t.push('venom does '+f.resPoison+' less damage');if(f.poisonHit)t.push('attacks apply '+f.poisonHit+' poison');return t.join(', ')}
 const itemStats=(it,id)=>{const u=id?upg(id):0;return[it.atk&&`+${it.atk+u} attack`,it.def&&`+${it.def+u} defence (block each turn)`,(it.hp||u)&&`+${it.hp+5*u} HP`,it.sta&&`+${it.sta} starting energy`,it.xp&&`+${it.xp}% XP`,fxText(it)].filter(Boolean).join(', ')||'no bonus'};
 function cmp(id){const it=ITEMS[id],cur=S.equip[it.slot==='ring'?'ring1':it.slot];if(cur===id)return'equipped';
  const d=[['atk','attack'],['def','defence'],['hp','HP'],['sta','energy'],['xp','% XP']].map(([k,l])=>{const n=stat(id,k)-(cur?stat(cur,k):0);return n?`${n>0?'+':''}${n} ${l}`:''}).filter(Boolean).join(', ');return`vs ${cur?ITEMS[cur].name:'empty slot'}: ${d||'same stats'}`}
@@ -861,7 +857,7 @@ function equipView(){const eqIds=new Set(Object.values(S.equip));
  return`<h1>Equipment</h1><div class="grid"><div class="panel"><h2>Equipped</h2>${slots}<small>${setDone()?"✔ Hunter's Leather set complete: +5% dodge":"Wear all five Hunter's Leather pieces for a set bonus."}</small></div>
  <div class="panel"><h2>Inventory</h2>${S.inv.map(id=>itemRow(id,bt(id)+up(id))).join('')||'<small>Nothing owned yet. Buy or craft gear.</small>'}</div></div>
  <div class="panel"><h2>Shop (spendable XP: ${spendable().toLocaleString()})</h2>${Object.keys(ITEMS).filter(id=>ITEMS[id].cost>0&&!S.inv.includes(id)).sort((a,b)=>ITEMS[a].cost-ITEMS[b].cost).map(id=>itemRow(id,`<button class="btn sm gold" data-a="buyitem:${id}" ${spendable()<ITEMS[id].cost?'disabled':''}>${ITEMS[id].cost} XP</button>`)).join('')||'<small>Sold out.</small>'}</div>
- <div class="panel"><h2>Crafting</h2><div>Materials: ${mats}</div>${Object.entries(RECIPES).map(([id,r])=>{const have=S.mats[r.mat]||0,done=S.inv.includes(id);return itemRow(id,done?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${have<r.n?'disabled':''}>${r.n} ${r.mat.replace('_',' ')}</button>`).replace('</small>',!done&&have<r.n?` · need ${r.n-have} more: hunt the ${src(r.mat)}</small>`:'</small>')}).join('')}</div>`}
+ ${craftPanel()}`}
 Object.assign(ACH.find(a=>a.id==='gear'),{name:'Fully Kitted',desc:'Equip a complete armour set (helmet, chest, gloves, legs, boots)',p:()=>[setDone()?5:0,5]});
 const EFFL={xpboost:'XP boost (+25%)',rested:'Rested (+10% XP)',dmgboost:'Damage surge (+3 per card)',double:'Double damage (×2)'};
 const hasEff=k=>S.effects.some(e=>e.kind===k&&e.until>Date.now());
@@ -881,11 +877,11 @@ const bossUnlocked=b=>!b.req||S.boss.defeated.some(d=>d.id===b.req);
 function selectBoss(id){const b=BOSSES.find(x=>x.id===id);if(!b||!bossUnlocked(b))return;S.boss.hpById[S.boss.id]=S.boss.hp;S.boss.id=id;S.boss.name=b.name;S.boss.maxHp=b.hp;S.boss.hp=Math.min(b.hp,S.boss.hpById[id]||b.hp)}
 const bossPhase=()=>{const p=S.boss.hp/S.boss.maxHp;return p>0.66?0:p>0.33?1:2};
 const bossDmgFor=d=>(S.settings.bossDmg||BOSS_DMG)[d]||0;
-function dealBoss(n,why){n=Math.round(n*(bossPhase()===1?0.85:1));if(n<=0)return;const ph0=bossPhase();S.boss.hp=Math.max(0,S.boss.hp-n);S.boss.dmgTotal=(S.boss.dmgTotal||0)+n;
+function dealBoss(n,why){n=Math.round(n*(bossPhase()===1?0.85:1));if(n<=0)return;const ph0=bossPhase();S.boss.hp=Math.max(0,S.boss.hp-n);S.boss.dmgTotal=(S.boss.dmgTotal||0)+n;S.boss.dmgBy=S.boss.dmgBy||{};S.boss.dmgBy[S.boss.id]=(S.boss.dmgBy[S.boss.id]||0)+n;
  S.boss.log.unshift({t:Date.now(),text:`−${n} ${why}`});S.boss.log=S.boss.log.slice(0,20);
  if(S.boss.hp===0)return bossDefeated();if(bossPhase()>ph0)toast(`${S.boss.name} enters phase ${bossPhase()+1}: ${bossDef().phases[bossPhase()]}`)}
 function bossHeal(n,why){if(S.boss.hp<=0)return;n=Math.round(n*(bossPhase()===2?2:1));S.boss.hp=Math.min(S.boss.maxHp,S.boss.hp+n);S.boss.log.unshift({t:Date.now(),text:`+${n} ${why}: the boss recovers`});S.boss.log=S.boss.log.slice(0,20)}
-function bossDefeated(){const b=bossDef(),r=b.reward,first=!S.boss.defeated.some(d=>d.id===b.id);S.boss.defeated.push({id:b.id,name:b.name,t:Date.now(),first});
+function bossDefeated(){const b=bossDef(),r=b.reward,first=!S.boss.defeated.some(d=>d.id===b.id);S.boss.defeated.push({id:b.id,name:b.name,t:Date.now(),first});chron('boss',(first?'Defeated the boss ':'Rematch victory over ')+b.name);
  if(first){addXp(r.xp,'Defeated '+b.name);S.player.skillPoints+=r.sp;if(r.item&&!S.inv.includes(r.item))S.inv.push(r.item);if(r.card)S.cards[r.card]=(S.cards[r.card]||0)+1;if(r.cos&&!S.cosmetics.includes(r.cos))S.cosmetics.push(r.cos);if(r.title&&!S.titles.includes(r.title))S.titles.push(r.title);
   Object.entries(r.mats||{}).forEach(([k,n])=>S.mats[k]=(S.mats[k]||0)+n);if(r.licence){S.player.gameUnlocked=true;S.player.everUnlocked=true}toast(b.name+' defeated! Rewards claimed and a free hunting licence granted.')}
  else{addXp(Math.round(r.xp/4),'Rematch: '+b.name);toast(b.name+' defeated again (rematch reward only).')}
@@ -961,8 +957,8 @@ function decal(g,c,found){const x=c.x,y=c.y;g.save();g.globalAlpha=found?.5:.95;
   case'hide':g.fillStyle='#8fa68a';g.fillRect(x-18,y-8,36,16);break;
   case'feather':g.strokeStyle='#f1ece0';g.lineWidth=2;[[-10,4],[0,-4],[10,6]].forEach(([a,b])=>{g.beginPath();g.moveTo(x+a-5,y+b+8);g.quadraticCurveTo(x+a+6,y+b,x+a+10,y+b-10);g.stroke()});break;
   case'den':g.fillStyle='#0c0a08';g.beginPath();g.ellipse(x,y,34,20,0,0,7);g.fill();break}
- g.restore();if(found){g.fillStyle='#5fbf8a';g.font='14px sans-serif';g.textAlign='center';g.fillText('✓',x,y-22)}}
-function drawWorld(g,W){const cx=cl(W.x-320,0,WORLD.w-640),cy=cl(W.y-180,0,WORLD.h-360);g.save();g.clearRect(0,0,640,360);g.translate(-cx,-cy);
+ g.restore();if(found&&!pxMode){g.fillStyle='#5fbf8a';g.font='14px sans-serif';g.textAlign='center';g.fillText('✓',x,y-22)}}
+function drawWorldRaw(g,W){const cx=cl(W.x-320,0,WORLD.w-640),cy=cl(W.y-180,0,WORLD.h-360);g.save();g.clearRect(0,0,640,360);g.translate(-cx,-cy);
  g.fillStyle='#2f3d2a';g.fillRect(0,0,WORLD.w,WORLD.h);
  const blob=(x,y,rx,ry,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()};
  blob(520,820,500,430,'#1b2c20');blob(1950,420,520,390,'#3a3a44');blob(1250,1330,540,340,'#1f3a33');
@@ -974,14 +970,14 @@ function drawWorld(g,W){const cx=cl(W.x-320,0,WORLD.w-640),cy=cl(W.y-180,0,WORLD
   else if(t==='reed'){g.strokeStyle='#4f7a4a';g.lineWidth=2;g.beginPath();g.moveTo(x,y+10);g.lineTo(x+v*6-3,y-12);g.stroke();if(v>.7){g.strokeStyle='#2c5a63';g.beginPath();g.ellipse(x+20,y+10,18,8,0,0,7);g.stroke()}}
   else{g.fillStyle='#3a5a30';g.beginPath();g.arc(x,y,8,0,7);g.fill()}});
  g.fillStyle='#5a4632';[[1070,720],[1330,730],[1090,900],[1320,910],[1200,980]].forEach(([x,y])=>g.fillRect(x-35,y-25,70,50));g.fillStyle='#7a5a3a';[[1070,720],[1330,730],[1090,900],[1320,910],[1200,980]].forEach(([x,y])=>g.fillRect(x-35,y-25,70,12));
- g.fillStyle='#ff9a3a';g.beginPath();g.arc(1200,800,7,0,7);g.fill();g.fillStyle='#7a5a3a';g.fillRect(1180,722,40,22);g.fillStyle='#e8e4d8';g.font='11px Georgia';g.textAlign='center';g.fillText('CONTRACTS',1200,738);
+ g.fillStyle='#ff9a3a';g.beginPath();g.arc(1200,800,7,0,7);g.fill();g.fillStyle='#7a5a3a';g.fillRect(1180,722,40,22);if(!pxMode){g.fillStyle='#e8e4d8';g.font='11px Georgia';g.textAlign='center';g.fillText('CONTRACTS',1200,738)}
  Object.entries(LAIRS).forEach(([k,L])=>{blob(L.x,L.y,46,28,'#0a0807')});
  Object.entries(HUNTS).forEach(([k,h])=>{h.clues.forEach(c=>decal(g,c,S.hunts[k].clues.includes(c.id)));if(h.bonus&&(hab().keen||S.hunts[k].bonus))decal(g,h.bonus,!!S.hunts[k].bonus)});
- g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';g.fillText(n.n,n.x,n.y-16)});
- g.fillStyle='#e8e4d8';g.beginPath();g.arc(W.x,W.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(W.x+8,W.y-12,3,16);g.restore();g.fillStyle='rgba(0,0,0,.55)';g.fillRect(8,8,104,10);g.fillStyle='#5fbf8a';g.fillRect(10,10,100*Math.max(0,stam)/Math.max(1,maxStam()),6);g.fillStyle='#e8e4d8';g.font='10px Georgia';g.textAlign='left';g.fillText('Stamina (hold Shift to run)',8,30)}
+ g.font='13px Georgia';g.textAlign='center';Object.values(NPCS).forEach(n=>{g.fillStyle=n.c;g.beginPath();g.arc(n.x,n.y,10,0,7);g.fill();g.fillStyle='#e8e4d8';if(!pxMode)g.fillText(n.n,n.x,n.y-16)});
+ g.fillStyle='#e8e4d8';g.beginPath();g.arc(W.x,W.y,10,0,7);g.fill();g.fillStyle='#d4a84b';g.fillRect(W.x+8,W.y-12,3,16);g.restore();if(!pxMode)hud(g)}
 function huntsView(){if(C)return combatView();
  if(!S.player.gameUnlocked){const r=S.rewards.find(x=>x.effect==='unlock');return`<h1>Monster hunts</h1><div class="panel"><h2>The hunting lodge is closed</h2><p>Buy a hunting licence for ${r.cost.toLocaleString()} XP. It opens the world for one hunt and is spent when you win, so you'll need to earn another. Defeating a boss on the Boss Board also grants one. Your level is not affected.</p><button class="btn gold" data-a="buy:${r.id}" ${spendable()<r.cost?'disabled':''}>Unlock for ${r.cost.toLocaleString()} XP</button></div>`}
- const A=HUNTS[S.active],H=S.hunt,pack=[['Stamina potions',S.hs.stam],['Investigation scrolls',S.hs.scroll],['Gear tune-up',S.hs.gear?1:0],...Object.entries(S.cons).filter(([,n])=>n>0).map(([a,n])=>['Healing potion (+'+a+')',n]),...Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>[k.replace('_',' '),n])].filter(([,n])=>n>0);
+ const A=HUNTS[S.active],H=S.hunt,pack=[['Stamina potions',S.hs.stam],['Investigation scrolls',S.hs.scroll],['Gear tune-up',S.hs.gear?1:0],...Object.entries(S.cons).filter(([,n])=>n>0).map(([a,n])=>['Healing potion (+'+a+')',n]),...Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>[MATNAME[k]||k.replace('_',' '),n])].filter(([,n])=>n>0);
  return`<h1>Monster hunts</h1><div class="panel"><canvas id="cv" width="640" height="360" style="width:100%;max-width:640px;background:#000;border:1px solid var(--edge)"></canvas><div id="hint" style="min-height:1.5em;color:var(--gold)"></div><div id="dlg" class="panel" style="display:none"></div>
  <div>Move: arrow keys or WASD · Interact: E or Space &nbsp; <span class="pad"><button class="btn ghost" data-k="L">◀</button><button class="btn ghost" data-k="U">▲</button><button class="btn ghost" data-k="D">▼</button><button class="btn ghost" data-k="R">▶</button><button class="btn ghost" data-k="Z">Run</button> <button class="btn gold" data-a="act:">Interact</button></span></div>
  <small>Camp is at the centre of the map. Take a contract at the board, then explore: roads lead out to each territory, and the land itself shows what passed through.</small></div>
@@ -1079,9 +1075,79 @@ const PARTPOS={head:[96,30],body:[58,46],tail:[18,50],wings:[58,20],arms:[84,64]
 function anatomy(HD,H,lv){const P=HD.mon.parts,known=lv>=4||H.bonus,seen=lv>=2;
  return`<svg viewBox="0 0 150 90" style="width:100%;max-width:340px;background:#e8d9b4;border:1px dashed #6b4a2b;border-radius:4px"><g fill="none" stroke="#5a3d1e" stroke-width="1.5"><ellipse cx="58" cy="48" rx="34" ry="16"/><circle cx="96" cy="34" r="11"/><path d="M24 50L6 62l22-4z"/>${P.wings?'<path d="M44 34L24 8l28 16z"/>':''}${P.arms?'<path d="M82 60l8 14"/>':''}</g>${Object.entries(P).map(([k,p])=>{const[x,y]=PARTPOS[k]||[60,45],col=!known?'#9a8a6a':p.m>=1.4?'#c0392b':p.m>=1.2?'#d98c2b':'#5a7a3a';return`<circle cx="${x}" cy="${y}" r="4" fill="${col}"/><text x="${x+6}" y="${y+3}" font-size="8" fill="#3a2a14">${seen?p.n:'?'}${known?' ×'+p.m:''}</text>`}).join('')}</svg><br><small>${known?'Hitzones studied: red is weak, orange is soft, green is tough.':'Reach research level 4 (or find its keen-eye sign) to learn the hitzones.'}</small>`}
 function matsPanel(HD){const mats=[{id:HD.mon.mat,n:HD.mon.matName,how:'carved from the body'},...Object.values(HD.mon.parts).filter(p=>p.drop).map(p=>({id:p.drop,n:p.dn,how:'broken '+p.n.toLowerCase()}))];
- return mats.map(x=>{const rec=Object.entries(RECIPES).filter(([,r])=>r.mat===x.id).map(([id,r])=>`${ITEMS[id].name} (${r.n}${S.inv.includes(id)?', crafted':''})`);return`<div><strong>${x.n}</strong> <small>${x.how} · you have ${S.mats[x.id]||0} · ${rec.length?'crafts: '+rec.join(', '):'no recipe yet'}</small></div>`}).join('')+'<small>Break parts in combat to carve their materials.</small>'}
+ return mats.map(x=>{const rec=Object.entries(RECIPES).filter(([,r])=>needs(r)[x.id]).map(([id,r])=>`${ITEMS[id].name} (${needs(r)[x.id]}${S.inv.includes(id)?', crafted':''})`);return`<div><strong>${x.n}</strong> <small>${x.how} · you have ${S.mats[x.id]||0} · ${rec.length?'crafts: '+rec.join(', '):'no recipe yet'}</small></div>`}).join('')+'<small>Break parts in combat to carve their materials.</small>'}
 JR.push({id:'allinv',name:'Thorough investigator',desc:'Investigate every available monster',xp:150,ok:()=>Object.values(S.hunts).every(h=>h.done)},
  {id:'class_master',name:'Classification complete',desc:'Master every monster of one classification',xp:250,sp:1,ok:()=>MONS.some(m=>!m.locked&&rlevel(m.id)>=5&&MONS.filter(x=>x.cls===m.cls&&!x.locked).every(x=>rlevel(x.id)>=5))});
+/* ---------- Section 21: crafting and materials ---------- */
+const needs=r=>r.needs||{[r.mat]:r.n};
+const NR=(id,nd)=>{RECIPES[id]={needs:nd,mat:Object.keys(nd)[0],n:Object.values(nd)[0]}};
+NR('thorn_spear',{thorn_scale:3,thorn_fang:1});NR('thorn_cuirass',{thorn_scale:4,thorn_hide:2});NR('thorn_fang_dagger',{thorn_fang:3});
+NR('wyrm_blade',{wyrm_scale:4});NR('wyrm_armour',{wyrm_scale:6});
+NR('cinder_blade',{cinder_scale:5,cinder_shell:1});NR('cinder_mantle',{cinder_scale:6,cinder_tail:1});NR('ember_webbing_cloak',{ember_webbing:3});
+NR('bog_spear',{bog_hide:6,bog_claw:1});NR('bog_armour',{bog_hide:7,bog_gland:1});NR('bog_tooth_hammer',{bog_tooth:3});
+ITEMS.thorn_cuirass.fx.resPoison=2;ITEMS.thorn_cuirass.desc='Thorned hide that blunts venom: venom does 2 less damage.';
+ITEMS.bog_armour.fx.resPoison=2;ITEMS.cinder_mantle.fx.resFire=2;ITEMS.cinder_mantle.desc='Scale armour that turns flame: burning does 2 less damage.';
+ITEMS.ember_webbing_cloak.fx.resFire=1;ITEMS.wyrm_armour.fx.resFire=1;ITEMS.bog_spear.fx.poisonHit=2;ITEMS.bog_spear.desc='Venom-slick: every damaging card adds 2 poison.';ITEMS.bog_tooth_hammer.fx.poisonHit=1;
+const MATNAME={wyrm_scale:'wyrm scales'};Object.values(HUNTS).forEach(h=>{MATNAME[h.mon.mat]=h.mon.matName;Object.values(h.mon.parts).forEach(p=>{if(p.drop)MATNAME[p.drop]=p.dn.toLowerCase()})});
+const matSource=m=>{for(const h of Object.values(HUNTS)){if(h.mon.mat===m)return`carve the ${h.mon.name}'s body`;const k=Object.entries(h.mon.parts).find(([,p])=>p.drop===m);if(k)return`break the ${h.mon.name}'s ${k[1].n.toLowerCase()}`}return m==='wyrm_scale'?'defeat the Ancient Forest Wyrm on the Boss Board':'a boss'};
+function craftPanel(){const mats=Object.entries(S.mats).filter(([,n])=>n>0).map(([k,n])=>`${MATNAME[k]||k.replace('_',' ')} ×${n}`).join(', ')||'none yet';
+ const rows=Object.entries(RECIPES).map(([id,r])=>{const nd=needs(r),done=S.inv.includes(id),can=Object.entries(nd).every(([k,n])=>(S.mats[k]||0)>=n);
+  const ing=Object.entries(nd).map(([k,n])=>{const have=S.mats[k]||0;return`<span style="color:${have>=n?'var(--green)':'var(--red)'}">${MATNAME[k]||k} ${have}/${n}</span>`+(have<n?` <small>(${matSource(k)})</small>`:'')}).join(' · ');
+  return itemRow(id,done?'<span class="tag">Crafted</span>':`<button class="btn sm gold" data-a="craft:${id}" ${can?'':'disabled'}>Craft</button>`).replace('</small>',`<br>${ing}</small>`)}).join('');
+ return`<div class="panel"><h2>Crafting</h2><div>Materials: ${mats}</div><small>Forest hides blunt venom, dragon scales turn flame, swamp venom glands make poisoned weapons.</small>${rows}</div>`}
+{const _b=ACT.buyitem;ACT.buyitem=id=>{const n=S.inv.length;_b(id);if(S.inv.length>n)chron('equipment','Bought '+ITEMS[id].name)}}
+/* ---------- Section 22: hunter's journal ---------- */
+let jhf='all';
+function chron(type,text){S.chron=S.chron||[];S.chron.unshift({t:Date.now(),type,text});if(S.chron.length>600)S.chron.length=600}
+const CHICON={hunt:'⚔',clue:'🔍',npc:'🗣',investigation:'📜',discovery:'📖',contract:'📌',equipment:'🛡',achievement:'🏆',boss:'🐉',milestone:'⭐',event:'•'};
+function hunterView(){const ev=S.chron||[],types=['all',...Object.keys(CHICON)];
+ const disc=MONS.filter(m=>!m.locked&&rlevel(m.id)>=2),beat=MONS.filter(m=>!m.locked&&mon(m.id).wins>0),inv=S.inv.map(id=>ITEMS[id]).filter(Boolean);
+ const npcs=[...new Set(Object.values(S.hunts).flatMap(h=>h.talked||[]))].map(id=>NPCS[id]?NPCS[id].n:id),inv2=Object.entries(HUNTS).filter(([k])=>S.hunts[k].done).map(([,h])=>h.title);
+ const list=a=>a.length?a.map(x=>`<div>${x}</div>`).join(''):'<small>None yet.</small>';
+ return`<h1>Hunter's journal</h1><div class="parch"><h2>${esc(S.player.name)}${S.title?' '+esc(S.title):''}, ${rank()}</h2><small>Your own adventure, recorded for good. (The Monster Journal records what you know about the creatures.)</small>
+ <div class="grid"><div><h3>Monsters discovered</h3>${list(disc.map(m=>esc(m.name)))}</div><div><h3>Monsters defeated</h3>${list(beat.map(m=>esc(m.name)+' ×'+mon(m.id).wins))}</div>
+ <div><h3>People met</h3>${list(npcs.map(esc))}</div><div><h3>Investigations completed</h3>${list(inv2.map(esc))}</div>
+ <div><h3>Equipment collected (${inv.length})</h3>${list(inv.map(i=>`${i.icon} ${esc(i.name)} <small>${i.rarity}</small>`))}</div><div><h3>Bosses defeated</h3>${list([...new Set(S.boss.defeated.map(d=>d.name))].map(esc))}</div>
+ <div><h3>Achievements (${Object.keys(S.ach).length}/${ACH.length})</h3>${list(ACH.filter(a=>S.ach[a.id]).slice(-6).map(a=>a.icon+' '+esc(a.name)))}</div><div><h3>Milestones</h3>${list(ev.filter(e=>e.type==='milestone').slice(0,8).map(e=>esc(e.text)))}</div></div></div>
+ <div class="panel"><h2>Chronicle (${ev.length})</h2><div>${types.map(t=>`<button class="btn sm ${jhf===t?'gold':'ghost'}" data-a="jh:${t}">${t==='all'?'All':CHICON[t]+' '+t}</button>`).join(' ')}</div>
+ ${ev.filter(e=>jhf==='all'||e.type===jhf).slice(0,60).map(e=>`<div class="row"><div style="font-size:1.2rem">${CHICON[e.type]||'•'}</div><div class="g">${esc(e.text)}<small>${new Date(e.t).toLocaleString()}</small></div></div>`).join('')||'<small>Nothing recorded yet. Take a contract at the camp board.</small>'}</div>`}
+V["Hunter's Journal"]=()=>hunterView();
+addEventListener('hashchange',()=>{if(typeof location==='undefined')return;const h=decodeURIComponent(location.hash.slice(1));if(PAGES.includes(h)&&h!==page){page=h;render()}});
+if(typeof location!=='undefined'&&location.hash){const h0=decodeURIComponent(location.hash.slice(1));if(PAGES.includes(h0))page=h0}
+/* ---------- Section 23: statistics ---------- */
+const lastDays=n=>{const a=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);a.push(dayKey(d))}return a};
+function barChart(vals,labels,col){const h=80,mx=Math.max(1,...vals);return`<svg viewBox="0 0 ${vals.length*10} ${h}" preserveAspectRatio="none" style="width:100%;height:100px;background:#0b0a10;border-radius:4px">${vals.map((v,i)=>`<rect x="${i*10+1}" y="${h-v/mx*h}" width="8" height="${v/mx*h}" fill="${col}"><title>${labels[i]}: ${v.toLocaleString()}</title></rect>`).join('')}</svg><small>Peak ${mx.toLocaleString()} · ${labels[0]} to ${labels[labels.length-1]}</small>`}
+function lineChart(vals,labels,col,mx){const h=80;mx=mx||Math.max(1,...vals);const pts=vals.map((v,i)=>`${i*10+5},${h-Math.min(1,v/mx)*h}`).join(' ');return`<svg viewBox="0 0 ${vals.length*10} ${h}" preserveAspectRatio="none" style="width:100%;height:100px;background:#0b0a10;border-radius:4px"><polyline fill="none" stroke="${col}" stroke-width="2" points="${pts}"/>${vals.map((v,i)=>`<circle cx="${i*10+5}" cy="${h-Math.min(1,v/mx)*h}" r="1.6" fill="${col}"><title>${labels[i]}: ${v}</title></circle>`).join('')}</svg><small>Scale 0–${mx.toLocaleString()} · ${labels[0]} to ${labels[labels.length-1]}</small>`}
+function heatmap(){const ws=S.settings.weekStart,end=new Date(),start=new Date(end);start.setDate(start.getDate()-((start.getDay()-ws+7)%7)-77);
+ const cnt={};S.completions.forEach(c=>cnt[c.day]=(cnt[c.day]||0)+1);const mx=Math.max(1,...Object.values(cnt));
+ const cols=[];for(let w=0;w<12;w++){const col=[];for(let d=0;d<7;d++){const x=new Date(start);x.setDate(start.getDate()+w*7+d);col.push([dayKey(x),x>end])}cols.push(col)}
+ return`<div style="display:grid;grid-template-columns:repeat(12,1fr);gap:3px">${cols.map(col=>`<div style="display:grid;gap:3px">${col.map(([k,f])=>`<div title="${k}: ${cnt[k]||0} quests" style="aspect-ratio:1;border-radius:3px;background:${f?'transparent':`rgba(95,191,138,${cnt[k]?0.25+0.75*cnt[k]/mx:0.07})`}"></div>`).join('')}</div>`).join('')}</div><small>Last 12 weeks, one column per week. Darker means more quests that day.</small>`}
+function statsView(){const L=levelInfo(),d30=lastDays(30),pct=c=>{const x=counts(c);return x.total?Math.round(x.done/x.total*100):0};
+ const qd=d30.map(k=>S.completions.filter(c=>c.day===k).length),xd=d30.map(k=>(S.xpDay||{})[k]||0);let last=null;const hp=d30.map(k=>{if((S.hpDay||{})[k]!==undefined)last=S.hpDay[k];return last});const first=hp.find(v=>v!==null);const hpv=hp.map(v=>v===null?(first??S.player.hp):v);
+ const byCat=c=>S.completions.filter(x=>x.cat===c).length,dmgTaken=S.damageLog.reduce((a,x)=>a+x.amount,0);
+ const fullDays=d30.filter(k=>{const dn=S.quests.filter(q=>q.category==='daily'&&!q.archived&&!q.cheat).length;return dn&&S.completions.filter(c=>c.day===k&&c.cat==='daily').length>=dn}).length;
+ const eqByR={};S.inv.forEach(id=>{const r=ITEMS[id]&&ITEMS[id].rarity;if(r)eqByR[r]=(eqByR[r]||0)+1});
+ const wins=MONS.filter(m=>!m.locked).map(m=>[m.name,mon(m.id).wins,mon(m.id).enc]);
+ const hab=S.bad.map(h=>{const hh=badHist(h),w=hh.filter(x=>x.t<=h.limit).length;return`<div class="row"><div class="g"><strong>${esc(h.name)}</strong><small>${badStreak(h)} ${h.period==='weekly'?'weeks':'days'} within target now · ${w}/${hh.length} recent periods within limit${h.lowered?' · limit lowered on '+h.lowered:''} · ${S.badLog.filter(l=>l.habit===h.id).length} logged in total</small></div></div>`}).join('')||'<small>No bad habits tracked.</small>';
+ return`<h1>Statistics</h1><div class="grid"><div class="panel"><h2>Progress</h2><div>Level ${L.level} · ${rank()}</div><div>Lifetime XP (earned): ${S.player.lifetimeXp.toLocaleString()}</div><div>Spendable XP: ${spendable().toLocaleString()}</div><div>XP spent: ${S.player.xpSpent.toLocaleString()}</div>
+ <div>Quests completed: ${S.completions.length.toLocaleString()} <small>(daily ${byCat('daily')}, weekly ${byCat('weekly')}, monthly ${byCat('monthly')}, to-do ${byCat('todo')})</small></div><div>Current streak: ${S.stats.streak} · Longest streak: ${S.stats.bestStreak}</div></div>
+ <div class="panel"><h2>Completion</h2>${['daily','weekly','monthly'].map(c=>`<div>${c[0].toUpperCase()+c.slice(1)}: ${counts(c).done}/${counts(c).total} (${pct(c)}%)</div>${bar('xp',pct(c)/100)}`).join('')}<small>All dailies done on ${fullDays} of the last 30 days.</small></div></div>
+ <div class="grid"><div class="panel"><h2>XP earned per day</h2>${barChart(xd,d30,'#d4a84b')}</div><div class="panel"><h2>Quests completed per day</h2>${barChart(qd,d30,'#5fbf8a')}</div></div>
+ <div class="grid"><div class="panel"><h2>Health history</h2>${lineChart(hpv,d30,'#d65a5a',maxHp())}<small>Damage taken in total: ${dmgTaken.toLocaleString()} HP over ${S.damageLog.length} events.</small></div><div class="panel"><h2>Calendar heatmap</h2>${heatmap()}</div></div>
+ <div class="grid"><div class="panel"><h2>Bad-habit improvement</h2>${hab}</div><div class="panel"><h2>Boss damage</h2><div>Total damage dealt: ${(S.boss.dmgTotal||0).toLocaleString()}</div>${Object.entries(S.boss.dmgBy||{}).map(([id,n])=>`<div><small>${esc((BOSSES.find(b=>b.id===id)||{name:id}).name)}: ${n.toLocaleString()}</small></div>`).join('')}<div>Bosses defeated: ${new Set(S.boss.defeated.map(d=>d.id)).size} of ${BOSSES.length}</div></div></div>
+ <div class="grid"><div class="panel"><h2>Hunting</h2><div>Monsters defeated: ${wins.reduce((a,x)=>a+x[1],0)}</div>${wins.map(([n,w,e])=>`<div><small>${esc(n)}: ${w} won of ${e} hunts</small></div>`).join('')}<div>Investigations completed: ${Object.values(S.hunts).filter(h=>h.done).length} of ${Object.keys(HUNTS).length}</div></div>
+ <div class="panel"><h2>Collection</h2><div>Equipment collected: ${S.inv.length} of ${Object.keys(ITEMS).length}</div><small>${Object.entries(eqByR).map(([r,n])=>r+' '+n).join(' · ')||'none yet'}</small><div>Achievements unlocked: ${Object.keys(S.ach).length} of ${ACH.length}</div></div></div>
+ <div class="panel"><h2>Recent damage</h2>${S.damageLog.slice(0,8).map(d=>`<div class="row"><div class="g">−${d.amount} HP · ${esc(d.why)}<small>${new Date(d.t).toLocaleString()}</small></div></div>`).join('')||'<small>No damage taken.</small>'}</div>`}
+/* ---------- Section 25: pixel-art world rendering ---------- */
+let pxMode=false,PIX=null;
+function hud(g){g.fillStyle='rgba(0,0,0,.55)';g.fillRect(8,8,104,10);g.fillStyle='#5fbf8a';g.fillRect(10,10,100*Math.max(0,stam)/Math.max(1,maxStam()),6);g.fillStyle='#e8e4d8';g.font='10px Georgia';g.textAlign='left';g.fillText('Stamina (hold Shift to run)',8,30)}
+function drawLabels(g,W){const cx=cl(W.x-320,0,WORLD.w-640),cy=cl(W.y-180,0,WORLD.h-360);g.save();g.translate(-cx,-cy);g.textAlign='center';g.fillStyle='#e8e4d8';g.font='13px Georgia';
+ Object.values(NPCS).forEach(n=>g.fillText(n.n,n.x,n.y-16));g.font='11px Georgia';g.fillText('CONTRACTS',1200,738);g.font='14px sans-serif';g.fillStyle='#5fbf8a';
+ Object.entries(HUNTS).forEach(([k,h])=>h.clues.forEach(c=>{if(S.hunts[k].clues.includes(c.id))g.fillText('✓',c.x,c.y-22)}));g.restore();hud(g)}
+function drawWorld(g,W){if(!PIX&&typeof document!=='undefined'&&document.createElement){PIX=document.createElement('canvas');PIX.width=320;PIX.height=180}
+ const og=PIX&&PIX.getContext&&PIX.getContext('2d');if(!og||!g.drawImage){drawWorldRaw(g,W);return}
+ og.setTransform(.5,0,0,.5,0,0);og.imageSmoothingEnabled=false;pxMode=true;try{drawWorldRaw(og,W)}finally{pxMode=false}og.setTransform(1,0,0,1,0,0);
+ g.imageSmoothingEnabled=false;g.clearRect(0,0,640,360);g.drawImage(PIX,0,0,320,180,0,0,640,360);drawLabels(g,W)}
 const isCheat=n=>String(n||'').trim().toLowerCase()==='iloveclaudexox';
 function applyCheat(q){if(isCheat(q.name)){q.cheat=true;q.xp=5e12;q.difficulty='Very Hard';q.missHp=0;q.target=1;q.tag='';toast('Test quest detected: 5 trillion XP on every click')}else q.cheat=false}
 setActive(S.active);

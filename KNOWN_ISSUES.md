@@ -29,3 +29,8 @@ See the status review in the chat. Biggest: Hunter's Journal page, statistics ch
 ## Deferred by design
 - The "Defeat a legendary monster" achievement is not listed yet: no monster is Legendary. Add it when one exists.
 - Equipment effects exist for sword/greatsword/dagger/axe/spear/hammer, light/medium/heavy/magical armour, amulets, charms and talismans. Off-hand shields only add defence.
+
+## Visuals (Section 25)
+- The hunting world is drawn at 320x180 and scaled up for a pixel look, but it is still simple shapes, not hand-drawn pixel sprites.
+- Creature art is one SVG per monster; no animation.
+- Layouts have only been checked against the CSS rules, not on real tablets or phones.

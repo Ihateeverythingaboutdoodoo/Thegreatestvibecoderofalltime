@@ -130,7 +130,7 @@ S.equip={neck:'amulet_thorns'};rnd(0.99);C=startFight();C.blk=0;var t0=C.mhp;m.e
 S.equip={chest:'mage_robe'};rnd(0.99);C=startFight();C.php=50;C.blk=999;m.endTurn();ok('Magical armour: heals each turn',m.C.php===52);unrnd();
 S.equip={boots:'wind_boots'};C=startFight();ok('Stamina on boots: +1 starting energy',C.en===4);
 S.equip={helm:'leather_cap',chest:'leather_vest',gloves:'leather_gloves',legs:'leather_pants',boots:'swift_boots'};S.upg={};m.checkAch();ok('complete Hunter\'s Leather set bonus and "Fully Kitted" achievement',m.setDone()&&m.fxs('dodge')>0.18&&!!S.ach.gear);
-S.mats={thorn_scale:1};m.ACT.craft('thorn_cuirass');ok('crafting needs enough materials',!S.inv.includes('thorn_cuirass'));ok('crafting page says which monster to hunt',m.V.Equipment().includes('hunt the Thornmaw Stalker'));
-S.mats={thorn_scale:9};m.ACT.craft('thorn_cuirass');ok('crafting consumes materials and adds the item',S.inv.includes('thorn_cuirass')&&S.mats.thorn_scale===5);
+S.mats={thorn_scale:1};m.ACT.craft('thorn_cuirass');ok('crafting needs enough materials',!S.inv.includes('thorn_cuirass'));ok('crafting page says which monster to hunt',m.V.Equipment().includes("Thornmaw Stalker's"));
+S.mats={thorn_scale:9,thorn_hide:2};m.ACT.craft('thorn_cuirass');ok('crafting consumes materials and adds the item',S.inv.includes('thorn_cuirass')&&S.mats.thorn_scale===5);
 ok('equipment page renders everything',['Equipped','Inventory','Shop','Crafting','Upgrade'].every(t=>m.V.Equipment().includes(t)));
 console.log(`\n${pass} passed, ${fail} failed`);process.exitCode=fail?1:0;
