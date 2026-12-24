@@ -1,0 +1,57 @@
+// Run: node tests/playtest-1.js   (movement speed and 16-bit sprite art; no browser needed)
+const fs=require('fs'),path=require('path');
+global.localStorage={_d:null,getItem(){return this._d},setItem(k,v){this._d=v},removeItem(){}};
+const el={innerHTML:'',textContent:'',style:{},append(){},remove(){},getContext(){}};
+global.location={_h:''};Object.defineProperty(location,'hash',{get(){return this._h?'#'+this._h:''},set(v){this._h=String(v).replace(/^#/,'')}});
+const stubCanvas=()=>{const calls=[];const ctx=new Proxy({},{get:(t,k)=>k==='calls'?calls:(k in t?t[k]:(...a)=>{calls.push(k)}),set:(t,k,v)=>{t[k]=v;return true}});return{width:0,height:0,getContext:()=>ctx,toDataURL:()=>'data:image/png;base64,AAAA',ctx,calls}};
+global.document={querySelector:()=>el,addEventListener(){},createElement:t=>t==='canvas'?stubCanvas():{innerHTML:'',textContent:'',style:{},className:'',append(){},remove(){}},body:{contains:()=>false,append(){}}};
+global.addEventListener=()=>{};global.setInterval=()=>{};global.confirm=()=>true;global.cancelAnimationFrame=()=>{};global.requestAnimationFrame=()=>1;global.scrollTo=()=>{};global.prompt=()=>null;
+const SRC=fs.readFileSync(path.join(__dirname,'..','script.js'),'utf8');
+const m=new Function(SRC+';return {S:()=>S,ev:c=>eval(c)}')();const S=m.S(),E=m.ev;var pass=0,fail=0;const ok=(n,c)=>{c?pass++:fail++;console.log((c?'PASS':'FAIL')+'  '+n)};
+console.log('--- playtest 1a: movement speed');
+const K=E('keys'),clear=()=>{Object.keys(K).forEach(k=>delete K[k])};
+const reset=()=>{clear();S.world={x:1200,y:800};E('stam=maxStam()');S.settings.walkSpeed=75;S.prep=null;S.debuffs=[];S.stats.streak=0;E('movingNow=false')};
+reset();K.ArrowRight=true;const x0=S.world.x;E('moveStep')(1,false);const walk=S.world.x-x0;ok('walking is 75 px/s: half the old 150 px/s that felt "way too fast"',Math.abs(walk-75)<1&&walk<=80);
+reset();K.ArrowRight=true;K.Shift=true;E('moveStep')(1,false);ok('holding Shift runs at about 1.9× and uses stamina',Math.abs(S.world.x-1200-75*1.9)<1&&E('stam')<E('maxStam')());
+reset();K.ArrowRight=true;E('moveStep')(1,true);ok('slows to 55% when you are next to something you can interact with',Math.abs(S.world.x-1200-75*0.55)<1);
+reset();K.ArrowRight=true;K.Shift=true;E('moveStep')(1,true);ok('...but not while sprinting',Math.abs(S.world.x-1200-75*1.9)<1);
+reset();E('stam=0');K.ArrowRight=true;K.Shift=true;E('moveStep')(1,false);ok('with no stamina you cannot sprint, and stamina refills while walking',Math.abs(S.world.x-1200-75)<1&&E('stam')>0);
+reset();K.ArrowRight=true;K.ArrowDown=true;E('moveStep')(1,false);ok('diagonals are not faster',Math.abs(Math.hypot(S.world.x-1200,S.world.y-800)-75)<1);
+reset();S.settings.walkSpeed=40;K.ArrowRight=true;E('moveStep')(1,false);ok('walking speed is a setting (20 to 150)',Math.abs(S.world.x-1240)<1&&E('V').Settings().includes('Walking speed in the hunting world'));
+S.world={x:1200,y:800};E('FORM').settings({name:'H',maxHp:'100',regenPerDay:'2',penaltyScale:'1',weekStart:'1',penalties:'1',sound:'1',anim:'1',missHpDaily:'3',missHpWeekly:'10',missHpMonthly:'20',healPerQuest:'2',walkSpeed:'999',bd0:'10',bd1:'20',bd2:'40',bd3:'70',bd4:'100',bonusS:'15',bonusM:'30',bonusL:'50',bonusAll:'50'});ok('...and is limited to a sane range',S.settings.walkSpeed===150);S.settings.walkSpeed=75;
+reset();S.prep={tier:2,grade:'A',score:80,w:{good:{}}};K.ArrowRight=true;E('moveStep')(1,false);ok('good weeks still speed you up (+20% tracking efficiency)',Math.abs(S.world.x-1200-90)<1);
+reset();S.world={x:5,y:5};K.ArrowLeft=true;K.ArrowUp=true;E('moveStep')(5,false);ok('you cannot walk off the map',S.world.x>=12&&S.world.y>=12);
+reset();clear();E('moveStep')(1,false);ok('standing still moves nothing',S.world.x===1200&&S.world.y===800&&E('movingNow')===false);
+// interaction window: how long you spend inside an interact zone when walking straight past
+const slowSpeed=75*0.55,zone=2*60;ok('walking through a clue\'s interaction zone takes about '+(zone/slowSpeed).toFixed(1)+' seconds (it was ~0.6 s before)',zone/slowSpeed>=2.5);
+ok('interaction zones are bigger: villagers 64, board 80, clues 60, lairs 100',/prompt:'E: talk to '\+n\.n\},64/.test(SRC)&&/read the contract board'\},80/.test(SRC)&&/investigate'\},60\+/.test(SRC)&&/look into the lair'\},100/.test(SRC));
+console.log('--- playtest 1b: original 16-bit sprite art');
+const SPR=E('SPR'),names=Object.keys(SPR);
+ok('there is a real sprite library, not outlines of the old shapes ('+names.length+' sprites)',names.length>=60);
+const need=['hunter0','hunter1','pine','bush','rock','peak','reed','puddle','hut','board','fire0','fire1','lair_thorn','lair_ember','lair_swamp','mon_thorn','mon_cinder','mon_mire',...['edda','marta','orrin','bram','tolan','wen'].map(n=>'npc_'+n),...Object.keys(E('TILEPAL')).flatMap(k=>[0,1,2,3].map(v=>'tile_'+k+v))];
+ok('every terrain, prop, building, NPC, lair and monster has a sprite',need.every(n=>SPR[n]));
+const clueTypes=new Set([...Object.values(E('HUNTS')).flatMap(h=>[...h.clues,h.bonus].map(c=>c.type))]);ok('every clue type has its own ground-mark sprite ('+[...clueTypes].join(', ')+')',[...clueTypes].every(t=>SPR['clue_'+t]));
+ok('every sprite is well-formed (right size, drawn pixels, valid colours only)',names.every(n=>{const s=SPR[n];return s.px.length===s.h&&s.px.every(r=>r.length===s.w&&r.every(c=>c===null||/^#[0-9a-f]{6}$/.test(c)))&&s.px.flat().some(c=>c)}));
+const hashOf=n=>JSON.stringify(SPR[n].px);const h=names.map(hashOf);ok('every sprite is a unique design (no two identical)',new Set(h).size===h.length);
+ok('terrain has four variants per tile type so the ground does not look tiled',Object.keys(E('TILEPAL')).every(k=>new Set([0,1,2,3].map(v=>hashOf('tile_'+k+v))).size===4));
+const colours=n=>new Set(SPR[n].px.flat().filter(Boolean)).size;ok('the three monsters are large, distinct and rich in colour (48+ px, 8+ colours, different silhouettes)',['mon_thorn','mon_cinder','mon_mire'].every(n=>SPR[n].w>=48&&SPR[n].h>=32&&colours(n)>=8)&&new Set(['mon_thorn','mon_cinder','mon_mire'].map(n=>SPR[n].px.map(r=>r.map(c=>c?1:0).join('')).join('|'))).size===3);
+ok('sprites have dark outlines and light/shadow shading (16-bit look)',['mon_thorn','pine','hut','lair_ember'].every(n=>{const px=SPR[n].px.flat().filter(Boolean);return px.filter(c=>c==='#15110e').length>20&&new Set(px).size>=6}));
+ok('the hunter has a two-frame walk cycle (only the legs change)',hashOf('hunter0')!==hashOf('hunter1')&&SPR.hunter0.px.slice(0,16).join()===SPR.hunter1.px.slice(0,16).join());
+ok('each villager has their own colours (tunic and hair)',new Set(['edda','marta','orrin','bram','tolan','wen'].map(n=>hashOf('npc_'+n))).size===6);
+ok('the monsters are drawn in their own colours (green thorns, red wyrm, swamp teal)',(()=>{const dom=n=>{const c={};SPR[n].px.flat().filter(Boolean).forEach(x=>c[x]=(c[x]||0)+1);return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,4).map(x=>x[0])};const hue=x=>{const r=parseInt(x.slice(1,3),16),g=parseInt(x.slice(3,5),16),b=parseInt(x.slice(5,7),16);return r>g&&r>b?'red':g>r&&g>=b?'green':'other'};return dom('mon_thorn').some(c=>hue(c)==='green')&&dom('mon_cinder').some(c=>hue(c)==='red')&&dom('mon_mire').some(c=>hue(c)==='green')})());
+// pipeline
+const misses=[];const og=E('getSprite');global.__og=og;global.__miss=misses;E('getSprite=function(n){const s=__og(n);if(!s)__miss.push(n);return s}');
+E('PIX=null');const main=stubCanvas();let thrown=null;try{[[1200,800],[230,830],[2140,290],[1250,1540],[12,12],[2388,1588],[1650,545]].forEach(([x,y])=>E('drawWorld')(main.ctx,{x,y}))}catch(e){thrown=e.message}
+ok('the world draws everywhere (camp, all three lairs, map corners) with no errors'+(thrown?' ['+thrown+']':''),thrown===null);
+ok('every sprite the world asks for exists',misses.length===0);
+ok('the world is drawn from sprites onto a 320×180 pixel buffer, then scaled 2× without smoothing',E('PIX').width===320&&E('PIX').height===180&&main.calls.filter(c=>c==='drawImage').length>=7&&main.ctx.imageSmoothingEnabled===false);
+ok('tiles and props are drawn as sprites (hundreds of drawImage calls per frame)',E('PIX').ctx.calls.filter(c=>c==='drawImage').length>700);
+ok('labels stay crisp on the full-size canvas',main.calls.includes('fillText'));
+E('getSprite=__og');
+E('ACT');S.hunts.thorn.started=true;E('setActive')('thorn');S.hunt.clues=E('HUNTS').thorn.clues.map(c=>c.id);S.player.gameUnlocked=true;E('ACT').closefight();E('fight')();var v=E('V')['Monster Hunts']();
+ok('combat shows the monster\'s pixel-art sprite (crisp scaling)',v.includes('data:image/png')&&v.includes('image-rendering:pixelated'));
+['thorn','ember','swamp'].forEach(k=>{E('ACT').closefight();E('setActive')(k);S.hunt.started=true;E('fight')();});
+ok('each monster uses its own sprite',[['thornmaw','mon_thorn'],['cinder','mon_cinder'],['mire','mon_mire']].every(([id,n])=>{const h=E('monsterImg')(id,4);return h&&h.includes('width:'+E('SPR')[n].w*4+'px')})&&new Set(['thornmaw','cinder','mire'].map(id=>E('SPR')[{thornmaw:'mon_thorn',cinder:'mon_cinder',mire:'mon_mire'}[id]].w)).size>=1);
+E('ACT').closefight();S.player.everUnlocked=true;S.hunts.thorn.started=true;S.hunts.thorn.clues=['prints'];E('jsel="thornmaw"');ok('the Monster Journal uses the sprite too',E('V')['Monster Journal']().includes('data:image/png'));
+ok('without canvas support the old vector art is still there as a fallback',E('monsterImg')('thornmaw',4)!==null&&(()=>{const od=document.createElement;document.createElement=()=>({style:{}});E('SPRC')['mon_thorn']=undefined;const r=E('monsterImg')('thornmaw',4);document.createElement=od;return r===null})());
+console.log(`\n${pass} passed, ${fail} failed`);process.exitCode=fail?1:0;

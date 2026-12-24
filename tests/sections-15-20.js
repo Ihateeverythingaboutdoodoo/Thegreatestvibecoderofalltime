@@ -28,7 +28,7 @@ reset();S.hunts.thorn.started=true;S.prep=prep({reading:2});go(c1.x,c1.y);const 
 S.hunts.thorn.started=true;ok('reading: you can weigh Bram\'s story (spots misleading info)',E('bramNode')().choices.some(c=>c.t.startsWith('Weigh')));S.prep=null;ok('...but not without the habit',!E('bramNode')().choices.some(c=>c.t.startsWith('Weigh')));
 S.prep=prep({reading:2});ok('reading: Tolan and Wen can be doubted too',E('tolanNode')().choices.some(c=>c.t.startsWith('Weigh'))&&E('wenNode')().choices.some(c=>c.t.startsWith('Weigh')));
 // organisation
-reset();S.hunts.thorn.started=true;go(c1.x+60,c1.y);ok('without organisation a clue 60px away is not noticed',!E('near')||!E('near').clue);S.prep=prep({organise:2});go(c1.x+60,c1.y);ok('organisation: better environmental investigation (notice clues from further)',E('near')&&E('near').clue&&E('near').clue.id===c1.id);
+reset();S.hunts.thorn.started=true;go(c1.x,c1.y+75);ok('without organisation a clue 60px away is not noticed',!E('near')||!E('near').clue);S.prep=prep({organise:2});go(c1.x,c1.y+75);ok('organisation: better environmental investigation (notice clues from further)',E('near')&&E('near').clue&&E('near').clue.id===c1.id);
 // keen eye
 reset();S.hunts.thorn.started=true;const B=H.thorn.bonus;go(B.x,B.y);ok('no hidden clue without a good reading+organisation week',!E('near')||!E('near').bonusClue);
 S.prep=prep({reading:2,organise:2});go(B.x,B.y);ok('keen eye: an extra clue appears',E('near')&&E('near').bonusClue&&E('near').bonusClue.id==='sign_thorn');

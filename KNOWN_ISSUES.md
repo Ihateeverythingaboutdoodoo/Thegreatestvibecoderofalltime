@@ -34,3 +34,7 @@ See the status review in the chat. Biggest: Hunter's Journal page, statistics ch
 - The hunting world is drawn at 320x180 and scaled up for a pixel look, but it is still simple shapes, not hand-drawn pixel sprites.
 - Creature art is one SVG per monster; no animation.
 - Layouts have only been checked against the CSS rules, not on real tablets or phones.
+
+## Playtest round 1 (fixed)
+- Walking was far too fast: now 75 px/s (setting: 20-150), 55% slower near interactables, Shift to sprint, bigger interaction zones.
+- Pixel art was only the old vector shapes blurred: replaced with an original sprite library (71 hand-built sprites: terrain tiles, hunter with walk frames, six villagers, props, buildings, lairs, 15 clue marks, three monsters).

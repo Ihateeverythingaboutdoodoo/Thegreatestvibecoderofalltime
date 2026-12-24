@@ -80,3 +80,4 @@ h1{text-shadow:0 0 14px #d4a84b55;letter-spacing:.02em}
 @media(max-width:700px){nav{width:100%;height:auto;display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;position:sticky;top:0;z-index:7;padding:4px}
  nav button{flex:0 0 auto;flex-direction:column;gap:0;min-height:48px;min-width:58px;padding:4px 6px;font-size:.68rem}.nl{display:block;font-size:.62rem;white-space:nowrap}.ngroup,.brand{display:none}
  main{padding:10px}.grid{grid-template-columns:1fr}.btn,button.btn{min-height:42px}input,select,textarea{min-height:42px;font-size:16px}.parch.card{width:46%!important}.rings{gap:8px}.ring svg{width:92px;height:92px}h1{font-size:1.5rem}}
+.parch.card img,.panel img{max-width:100%;height:auto;image-rendering:pixelated}
